@@ -86,7 +86,7 @@ class AppTable<T extends Object> extends StatelessWidget {
           for (final column in visible)
             PlutoColumn(
               field: column.key,
-              title: column.header == null ? column.title : '',
+              title: column.title,
               titlePadding: column.header == null
                   ? null
                   : const EdgeInsets.only(left: 8, top: 4, bottom: 4),
@@ -204,7 +204,10 @@ class AppTable<T extends Object> extends StatelessWidget {
                       },
                       onSorted: (event) => onSort(
                         event.column.field,
-                        ascending: event.column.sort.isAscending,
+                        // Pluto's third title tap clears descending. Start the
+                        // next ascending cycle for the controlled query.
+                        ascending:
+                            event.column.sort != PlutoColumnSort.descending,
                       ),
                       onSelected: (event) {
                         final row = event.row;

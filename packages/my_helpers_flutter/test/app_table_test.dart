@@ -92,6 +92,7 @@ void main() {
                   AppTableColumn(
                     key: 'updatedAt',
                     title: 'Updated',
+                    header: Icon(Icons.filter_alt),
                     minWidth: 100,
                   ),
                 ],
@@ -125,20 +126,40 @@ void main() {
         'second',
         'first',
       ]);
-      grid.columns.first.sort = PlutoColumnSort.ascending;
-      grid.onSorted!(
-        PlutoGridOnSortedEvent(
-          column: grid.columns.first,
-          oldSort: PlutoColumnSort.none,
-        ),
-      );
-      expect(requestedField, 'name');
-      expect(requestedAscending, isTrue);
+      for (final direction in [true, false, true]) {
+        requestedAscending = null;
+        await tester.tap(find.text('Name', findRichText: true));
+        await tester.pumpAndSettle();
+        expect(requestedField, 'name');
+        expect(requestedAscending, direction);
+        await showTable(requestedField!, ascending: requestedAscending!);
+        grid = tester.widget<PlutoGrid>(find.byType(PlutoGrid));
+        expect(
+          grid.columns.first.sort,
+          direction ? PlutoColumnSort.ascending : PlutoColumnSort.descending,
+        );
+        expect(grid.columns.last.sort, PlutoColumnSort.none);
+        expect(grid.rows.map((row) => row.cells['name']!.value), [
+          'second',
+          'first',
+        ]);
+      }
 
-      await showTable('name', ascending: true);
-      grid = tester.widget<PlutoGrid>(find.byType(PlutoGrid));
-      expect(grid.columns.first.sort, PlutoColumnSort.ascending);
-      expect(grid.columns.last.sort, PlutoColumnSort.none);
+      await tester.tap(find.byIcon(Icons.dehaze).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set columns'));
+      await tester.pumpAndSettle();
+      final selector = find.byType(PlutoGrid).last;
+      expect(
+        find.descendant(
+          of: selector,
+          matching: find.text('Updated', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(selector)).pop();
+      await tester.pumpAndSettle();
+
       await showTable('name', ascending: true, dark: true);
       grid = tester.widget<PlutoGrid>(find.byType(PlutoGrid));
       expect(
