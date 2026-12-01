@@ -276,7 +276,9 @@ void main() {
     },
   );
 
-  testWidgets('a false result skips success and error callbacks', (tester) async {
+  testWidgets('a false result skips success and error callbacks', (
+    tester,
+  ) async {
     final errors = <UploadAreaFailure>[];
     final successes = <String>[];
     await mount(
@@ -324,7 +326,10 @@ void main() {
   testWidgets(
     'default notifications display upload success and validation errors',
     (tester) async {
-      await mount(tester, DragAndDropUploadArea(onUpload: (_, _) async => true));
+      await mount(
+        tester,
+        DragAndDropUploadArea(onUpload: (_, _) async => true),
+      );
       drop(tester, [file('done.txt')]);
       await tester.pumpAndSettle();
       expect(find.text('File uploaded: done.txt'), findsOneWidget);
@@ -420,6 +425,59 @@ void main() {
         expect(picker.calls, 2);
         expect(errors.single.kind, UploadAreaFailureKind.failed);
         expect(errors.single.cause, same(cause));
+      },
+    );
+
+    testWidgets(
+      'cancels an oversized stream and uploads the next file at the limit',
+      (tester) async {
+        var closed = false;
+        var readPastLimit = false;
+        Stream<List<int>> oversized() async* {
+          try {
+            yield [1, 2];
+            yield [3, 4];
+            readPastLimit = true;
+            yield [5];
+          } finally {
+            closed = true;
+          }
+        }
+
+        picker.result = FilePickerResult([
+          PlatformFile(name: 'large', size: 1, readStream: oversized()),
+          PlatformFile(
+            name: 'valid',
+            size: 3,
+            readStream: Stream.fromIterable([
+              [1],
+              [2, 3],
+            ]),
+          ),
+        ]);
+        final errors = <UploadAreaFailure>[];
+        final uploads = <String>[];
+        await mount(
+          tester,
+          DragAndDropUploadArea(
+            allowMultiple: true,
+            maxFileSize: 3,
+            onError: errors.add,
+            onUpload: (bytes, name) async {
+              expect(bytes, [1, 2, 3]);
+              uploads.add(name);
+              return true;
+            },
+            onSuccess: (_) {},
+          ),
+        );
+        await tester.tap(find.text('Upload file'));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+        expect(readPastLimit, isFalse);
+        expect(errors.single.kind, UploadAreaFailureKind.tooLarge);
+        expect(errors.single.fileName, 'large');
+        expect(uploads, ['valid']);
       },
     );
 

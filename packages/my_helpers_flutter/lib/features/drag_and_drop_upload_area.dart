@@ -216,7 +216,8 @@ class DragAndDropUploadArea extends StatefulWidget {
   /// Null or empty accepts any extension.
   final List<String>? allowedExtensions;
 
-  /// Maximum file size in bytes; null means unlimited.
+  /// Maximum file size in bytes. Picker streams stop at the first chunk
+  /// that exceeds this limit. Null allows any file size.
   final int? maxFileSize;
   final ConcurrentDropPolicy concurrentDropPolicy;
   final DroppedDirectoryPolicy directoryPolicy;
@@ -419,6 +420,10 @@ class DragAndDropUploadAreaState extends State<DragAndDropUploadArea> {
               if (file.readStream case final stream?) {
                 final buffer = BytesBuilder(copy: false);
                 await for (final chunk in stream) {
+                  if (!mounted ||
+                      _exceedsMaxSize(buffer.length + chunk.length)) {
+                    return null;
+                  }
                   buffer.add(chunk);
                 }
                 return buffer.takeBytes();
@@ -470,7 +475,7 @@ class DragAndDropUploadAreaState extends State<DragAndDropUploadArea> {
           }
           final data = await file.read();
           if (!mounted) break;
-          if (_exceedsMaxSize(data.length)) {
+          if (data == null || _exceedsMaxSize(data.length)) {
             _report(UploadAreaFailureKind.tooLarge, name: file.name);
             continue;
           }
@@ -563,7 +568,9 @@ class _UploadFile {
 
   final String name;
   final Future<int?> Function() length;
-  final Future<Uint8List> Function() read;
+
+  /// Null means the stream was stopped before the whole file was buffered.
+  final Future<Uint8List?> Function() read;
 }
 
 // Popular languages: en, vi, ru, de, fr, es, pt, it, zh, ja, ko, ar, hi, id.
