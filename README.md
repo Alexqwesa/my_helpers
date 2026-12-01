@@ -179,6 +179,12 @@ use the normal display fallback. Record contents stay out of the event.
 
 ## Localization warning
 
+`getName`, `getShortName`, and `getDescription` use the same language order
+for keyed translation maps and lists. With no configured language order, they
+try the requested language, then English, Vietnamese, and Russian. A configured
+multilingual order joins available translations in that order. Direct calls to
+`getTranslation` still return the first available list entry on a miss.
+
 In Flutter widgets, use `context.aloc('English|Tiếng Việt|Русский')` from
 `my_helpers_flutter`. It reads `Localizations.localeOf(context)`, registering
 the dependency so text rebuilds when the locale changes. Plain `aloc(...)`

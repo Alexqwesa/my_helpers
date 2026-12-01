@@ -11,6 +11,48 @@ class _BrokenRecord {
 }
 
 void main() {
+  const en = {'lang': 'en', 'name': 'English', 'shortName': 'EN'};
+  const ru = {'lang': 'ru', 'name': 'Russian', 'description': 'RU details'};
+  for (final (shape, translations) in [
+    ('keyed map', {'ru': ru, 'en': en}),
+    ('Russian first', [ru, en]),
+    ('English first', [en, ru]),
+  ]) {
+    test('display fields follow language and field fallbacks for $shape', () {
+      final record = {'translations': translations};
+      expect(getName(record, lang: 'ru'), 'Russian');
+      expect(getName(record, lang: 'vi'), 'English');
+      expect(getShortName(record, lang: 'vi'), 'EN');
+      expect(getDescription(record, lang: 'vi'), 'RU details');
+      expect(getTranslationOrNull(record, 'vi'), isNull);
+      expect(
+        getTranslation(record, 'vi'),
+        translations is List ? translations.first : null,
+      );
+
+      registerAlocLangOrder(AlocLangOrder(['vi', 'en', 'ru']));
+      addTearDown(() => registerAlocLangOrder(AlocLangOrder([])));
+      expect(getName(record, lang: 'ru'), 'English / Russian');
+      expect(getShortName(record, lang: 'ru'), 'EN / Russian');
+      expect(getDescription(record, lang: 'ru'), 'English / RU details');
+    });
+  }
+
+  test('display helpers retain direct fields and name fallbacks', () {
+    final record = {
+      'translations': [en],
+      'description': 'Direct description',
+    };
+    expect(getDescription(record, lang: 'vi'), 'Direct description');
+    expect(
+      getDescription({
+        'translations': [en],
+      }, lang: 'vi'),
+      'English',
+    );
+    expect(getShortName({'name': 'Direct name'}, lang: 'vi'), 'Direct name');
+  });
+
   for (final enabled in [true, false]) {
     test('translation errors respect diagnostics enabled=$enabled', () {
       final console = <String>[];

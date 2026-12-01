@@ -83,27 +83,9 @@ class _TranslationLookup {
       : record?.translations;
   bool _reportedFailure = false;
 
-  dynamic find(String target, {required bool firstOnMiss}) {
+  dynamic find(String target, {bool firstOnMiss = false}) {
     try {
-      final entries = _translations;
-      if (entries is Iterable) {
-        dynamic first;
-        for (final entry in entries) {
-          if (entry == null) continue;
-          final language = entry is Map ? entry['lang'] : entry.lang;
-          if (normalizeLangCode(language) == target) return entry;
-          first ??= entry;
-        }
-        return firstOnMiss ? first : null;
-      }
-      if (entries is Map) {
-        for (final key in _langKeyCandidates(target)) {
-          if (entries.containsKey(key)) return entries[key];
-        }
-        for (final entry in entries.entries) {
-          if (normalizeLangCode(entry.key) == target) return entry.value;
-        }
-      }
+      return _findTranslation(_translations, target, firstOnMiss: firstOnMiss);
     } on NoSuchMethodError {
       // Optional translation getters can be absent on otherwise valid records.
     } catch (error, stack) {
@@ -118,6 +100,32 @@ class _TranslationLookup {
     }
     return null;
   }
+}
+
+dynamic _findTranslation(
+  dynamic entries,
+  String target, {
+  bool firstOnMiss = false,
+}) {
+  if (entries is Iterable) {
+    dynamic first;
+    for (final entry in entries) {
+      if (entry == null) continue;
+      final language = entry is Map ? entry['lang'] : entry.lang;
+      if (normalizeLangCode(language) == target) return entry;
+      first ??= entry;
+    }
+    return firstOnMiss ? first : null;
+  }
+  if (entries is Map) {
+    for (final key in _langKeyCandidates(target)) {
+      if (entries.containsKey(key)) return entries[key];
+    }
+    for (final entry in entries.entries) {
+      if (normalizeLangCode(entry.key) == target) return entry.value;
+    }
+  }
+  return null;
 }
 
 /// Preferred language order helper.
@@ -173,7 +181,7 @@ String _displayField(dynamic obj, String? lang, String field) {
   String? readField(String key) {
     final parts = <String>{};
     for (final code in preferredAlocLangs() ?? const <String>[]) {
-      final entry = lookup.find(code, firstOnMiss: true);
+      final entry = lookup.find(code.toLowerCase());
       var value = _readProp(entry, key);
       if (key != 'name') value ??= _readProp(entry, 'name');
       if (value != null) parts.add(value);
@@ -181,7 +189,7 @@ String _displayField(dynamic obj, String? lang, String field) {
     if (parts.isNotEmpty) return parts.join(' / ');
 
     for (final code in langs) {
-      final entry = lookup.find(code, firstOnMiss: true);
+      final entry = lookup.find(code.toLowerCase());
       final value = _readProp(entry, key);
       if (value != null) return value;
     }
@@ -205,30 +213,7 @@ dynamic getTranslationOrNull(dynamic obj, [String? lang]) {
     final trans = obj is Map
         ? obj['translations']
         : (obj as dynamic)?.translations;
-    if (trans == null) return null;
-
-    // Case A: Iterable of entries (objects or maps), each with .lang or ['lang']
-    if (trans is Iterable) {
-      for (final t in trans) {
-        if (t == null) continue;
-        final raw = (t is Map) ? t['lang'] : (t as dynamic)?.lang;
-        final code = normalizeLangCode(raw);
-        if (code == target) return t;
-      }
-      return null;
-    }
-
-    // Case B: Map keyed by language variants
-    if (trans is Map) {
-      // 1) Try direct key forms
-      for (final k in _langKeyCandidates(target)) {
-        if (trans.containsKey(k)) return trans[k];
-      }
-      // 2) Keys may be enum/objects; compare by normalized code
-      for (final e in trans.entries) {
-        if (normalizeLangCode(e.key) == target) return e.value;
-      }
-    }
+    return _findTranslation(trans, target);
   } catch (_) {
     // ignore
   }
