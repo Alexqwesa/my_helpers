@@ -5,6 +5,12 @@ class ConstDateTime implements DateTime {
   const ConstDateTime(this.millisecondsSinceEpoch);
 
   @override
+  bool operator ==(Object other) => thisDT == other;
+
+  @override
+  int get hashCode => thisDT.hashCode;
+
+  @override
   DateTime add(Duration duration) => thisDT.add(duration);
 
   @override

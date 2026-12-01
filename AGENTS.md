@@ -37,9 +37,8 @@ flutter analyze
 flutter test
 ```
 
-For pure Dart helper changes, run `dart analyze` from
-`packages/my_helpers_dart`. Run relevant tests when present; this package
-currently has no test suite. For a focused Flutter check, use
+For pure Dart helper changes, run `dart analyze` and `dart test` from
+`packages/my_helpers_dart`. For a focused Flutter check, use
 `flutter test test/app_table_test.dart` or the relevant test file from the
 Flutter package directory.
 
