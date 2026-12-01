@@ -2,6 +2,8 @@
 
 The findings below describe commit `f58948d`. Fix translation error logging first. A failed lookup can write a record and its exception to the console even when the consuming app disables diagnostics. The next changes address observable behavior in the public table, date, translation, and upload helpers. Each numbered item can ship independently.
 
+All five fixes are implemented. The commits in plan order are `38a514b`, `9c8d8d9`, `ddda0b6`, `ca8fcd4`, and `481c911`.
+
 ## 1. Keep translation records out of error logs
 
 Four catch blocks print the input object, raw exception, and stack. A test with a throwing translation getter confirmed that both the record text and exception text reached `debugPrint` with `AppDiagnostics` disabled. [Translation error handlers](packages/my_helpers_flutter/lib/features/l10n/get_translations.dart)
@@ -51,5 +53,7 @@ For each change, run its regression test first and then the package checks below
 | Working directory | Commands |
 | --- | --- |
 | Repository root | `flutter pub get` |
-| `packages/my_helpers_dart` | `dart analyze` and, once the date tests are added, `dart test` |
+| `packages/my_helpers_dart` | `dart analyze` and `dart test` |
 | `packages/my_helpers_flutter` | `flutter analyze` and `flutter test` |
+
+The [package workflow](.github/workflows/package-checks.yml) runs both suites on Flutter 3.50.0. Analyzer warnings and errors fail CI. Informational diagnostics remain visible. Keep the SDK Material imports while supporting Flutter 3.38. The stable `material_ui` 1.x releases require Flutter 3.44 or newer.
