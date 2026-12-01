@@ -1,6 +1,7 @@
-﻿import 'package:flutter/foundation.dart';
 import 'package:locale_switcher/locale_switcher.dart';
 import 'package:my_helpers_dart/my_helpers_dart.dart';
+
+import '../app_diagnostics.dart';
 
 /// Try to produce key candidates for a translations Map
 Iterable<dynamic> _langKeyCandidates(String code) sync* {
@@ -67,54 +68,64 @@ String? _readProp(dynamic obj, String field) {
 ///  - obj.translations: Iterable of objects/maps with .lang or ['lang']
 ///  - obj.translations: Map keyed by 'en'/'vi'/'ru', by int 0/1/2, or by enum
 dynamic getTranslation(dynamic obj, [String? lang]) {
-  lang ??= LocaleSwitcher.localeBestMatch.languageCode.toLowerCase();
-  if (obj == null) return null;
+  final target =
+      lang ?? LocaleSwitcher.localeBestMatch.languageCode.toLowerCase();
+  return _TranslationLookup(obj).find(target, firstOnMiss: true);
+}
 
-  try {
-    // pull 'translations' from map or object
-    final trans = obj is Map ? obj['translations'] : (obj as dynamic)?.translations;
-    if (trans == null) return null;
+// Share lookup failures across the language and field fallbacks of one call.
+class _TranslationLookup {
+  _TranslationLookup(this.record);
 
-    // Case A: Iterable of translation entries
-    if (trans is Iterable) {
-      dynamic best;
-      for (final t in trans) {
-        if (t == null) continue;
-        dynamic raw = (t is Map) ? t['lang'] : (t as dynamic)?.lang;
-        final code = normalizeLangCode(raw);
-        if (code == lang) {
-          return t; // exact match
+  final dynamic record;
+  late final dynamic _translations = record is Map
+      ? record['translations']
+      : record?.translations;
+  bool _reportedFailure = false;
+
+  dynamic find(String target, {required bool firstOnMiss}) {
+    try {
+      final entries = _translations;
+      if (entries is Iterable) {
+        dynamic first;
+        for (final entry in entries) {
+          if (entry == null) continue;
+          final language = entry is Map ? entry['lang'] : entry.lang;
+          if (normalizeLangCode(language) == target) return entry;
+          first ??= entry;
         }
-        // fallback bucket: keep first defined as last resort
-        best ??= t;
+        return firstOnMiss ? first : null;
       }
-      return best; // maybe null
+      if (entries is Map) {
+        for (final key in _langKeyCandidates(target)) {
+          if (entries.containsKey(key)) return entries[key];
+        }
+        for (final entry in entries.entries) {
+          if (normalizeLangCode(entry.key) == target) return entry.value;
+        }
+      }
+    } on NoSuchMethodError {
+      // Optional translation getters can be absent on otherwise valid records.
+    } catch (error, stack) {
+      if (!_reportedFailure) {
+        _reportedFailure = true;
+        AppDiagnostics.recordException(
+          error,
+          stack,
+          event: 'translation.lookup_failed',
+        );
+      }
     }
-
-    // Case B: Map keyed by lang variant
-    if (trans is Map) {
-      // 1) direct string/int key hits
-      for (final k in _langKeyCandidates(lang)) {
-        if (trans.containsKey(k)) return trans[k];
-      }
-
-      // 2) keys may be Language enum objects → compare by normalized code
-      for (final entry in trans.entries) {
-        final keyCode = normalizeLangCode(entry.key);
-        if (keyCode == lang) return entry.value;
-      }
-    }
-  } catch (e, st) {
-    debugPrint('getTranslation($obj) failed: $e\n$st');
+    return null;
   }
-  return null;
 }
 
 /// Preferred language order helper.
 /// Now respects two-language configuration (AlocLangOrder.langs),
 /// then falls back to [base, 'en', 'vi', 'ru'].
 List<String> _preferredLangs(String? lang) {
-  final base = (lang ?? LocaleSwitcher.localeBestMatch.languageCode).toLowerCase();
+  final base = (lang ?? LocaleSwitcher.localeBestMatch.languageCode)
+      .toLowerCase();
 
   final result = <String>[];
   final seen = <String>{};
@@ -144,136 +155,56 @@ List<String> _preferredLangs(String? lang) {
   return result;
 }
 
-/// Get localized name with fallbacks
-String getName(dynamic obj, {String? lang}) {
-  lang ??= LocaleSwitcher.localeBestMatch.languageCode.toLowerCase();
-  try {
-    // 1) Multi-language mode like `aloc` → "vi / ru"
-    final multi = preferredAlocLangs();
-    if (multi != null && multi.isNotEmpty) {
-      final parts = <String>[];
-      final seen = <String>{};
+/// Get localized name with fallbacks.
+String getName(dynamic obj, {String? lang}) => _displayField(obj, lang, 'name');
 
-      for (final code in multi) {
-        final t = getTranslation(obj, code);
-        final v = _readProp(t, 'name');
-        if (v != null && v.isNotEmpty && seen.add(v)) {
-          parts.add(v);
-        }
-      }
+/// Get localized shortName with fallback to name.
+String getShortName(dynamic obj, {String? lang}) =>
+    _displayField(obj, lang, 'shortName');
 
-      if (parts.isNotEmpty) {
-        return parts.join(' / ');
-      }
+/// Get localized description with fallback to name.
+String getDescription(dynamic obj, {String? lang}) =>
+    _displayField(obj, lang, 'description');
+
+String _displayField(dynamic obj, String? lang, String field) {
+  final lookup = _TranslationLookup(obj);
+  final langs = _preferredLangs(lang);
+
+  String? readField(String key) {
+    final parts = <String>{};
+    for (final code in preferredAlocLangs() ?? const <String>[]) {
+      final entry = lookup.find(code, firstOnMiss: true);
+      var value = _readProp(entry, key);
+      if (key != 'name') value ??= _readProp(entry, 'name');
+      if (value != null) parts.add(value);
     }
+    if (parts.isNotEmpty) return parts.join(' / ');
 
-    // 2) Normal single-language fallback
-    final langs = _preferredLangs(lang);
-    for (final l in langs) {
-      final t = getTranslation(obj, l);
-      final v = _readProp(t, 'name');
-      if (v != null) return v;
+    for (final code in langs) {
+      final entry = lookup.find(code, firstOnMiss: true);
+      final value = _readProp(entry, key);
+      if (value != null) return value;
     }
-    final direct = _readProp(obj, 'name');
-    if (direct != null) return direct;
-    return 'undefined name of ${obj.runtimeType}';
-  } catch (e, st) {
-    debugPrint('getName($obj) failed: $e\n$st');
-    return 'undefined name of ${obj.runtimeType}';
+    return _readProp(obj, key);
   }
-}
 
-/// Get localized shortName with fallback to name
-String getShortName(dynamic obj, {String? lang}) {
-  lang ??= LocaleSwitcher.localeBestMatch.languageCode.toLowerCase();
-  try {
-    // 1) Multi-language mode like `aloc` → "vi / ru"
-    final multi = preferredAlocLangs();
-    if (multi != null && multi.isNotEmpty) {
-      final parts = <String>[];
-      final seen = <String>{};
-
-      for (final code in multi) {
-        final t = getTranslation(obj, code);
-        // try shortName, then name
-        var v = _readProp(t, 'shortName');
-        v ??= _readProp(t, 'name');
-        if (v != null && v.isNotEmpty && seen.add(v)) {
-          parts.add(v);
-        }
-      }
-
-      if (parts.isNotEmpty) {
-        return parts.join(' / ');
-      }
-    }
-
-    // 2) Normal single-language fallback
-    final langs = _preferredLangs(lang);
-    for (final l in langs) {
-      final t = getTranslation(obj, l);
-      final v = _readProp(t, 'shortName');
-      if (v != null) return v;
-    }
-    final direct = _readProp(obj, 'shortName');
-    if (direct != null) return direct;
-    return getName(obj, lang: lang);
-  } catch (e, st) {
-    debugPrint('getShortName($obj) failed: $e\n$st');
-    return getName(obj, lang: lang);
-  }
-}
-
-/// Get localized description with fallbacks
-String getDescription(dynamic obj, {String? lang}) {
-  lang ??= LocaleSwitcher.localeBestMatch.languageCode.toLowerCase();
-  try {
-    // 1) Multi-language mode like `aloc` → "vi / ru"
-    final multi = preferredAlocLangs();
-    if (multi != null && multi.isNotEmpty) {
-      final parts = <String>[];
-      final seen = <String>{};
-
-      for (final code in multi) {
-        final t = getTranslation(obj, code);
-        // try description, then name
-        var v = _readProp(t, 'description');
-        v ??= _readProp(t, 'name');
-        if (v != null && v.isNotEmpty && seen.add(v)) {
-          parts.add(v);
-        }
-      }
-
-      if (parts.isNotEmpty) {
-        return parts.join(' / ');
-      }
-    }
-
-    // 2) Normal single-language fallback
-    final langs = _preferredLangs(lang);
-    for (final l in langs) {
-      final t = getTranslation(obj, l);
-      final v = _readProp(t, 'description');
-      if (v != null) return v;
-    }
-    final direct = _readProp(obj, 'description');
-    if (direct != null) return direct;
-    return getName(obj, lang: lang);
-  } catch (e, st) {
-    debugPrint('getDescription($obj) failed: $e\n$st');
-    return getName(obj, lang: lang);
-  }
+  return readField(field) ??
+      (field == 'name' ? null : readField('name')) ??
+      'undefined name of ${obj.runtimeType}';
 }
 
 /// Exact-match translation lookup.
 /// Returns the translation entry ONLY if it matches the requested `lang`.
 /// No generic fallback to "first" entry.
 dynamic getTranslationOrNull(dynamic obj, [String? lang]) {
-  final target = (lang ?? LocaleSwitcher.localeBestMatch.languageCode).toLowerCase();
+  final target = (lang ?? LocaleSwitcher.localeBestMatch.languageCode)
+      .toLowerCase();
   if (obj == null) return null;
 
   try {
-    final trans = obj is Map ? obj['translations'] : (obj as dynamic)?.translations;
+    final trans = obj is Map
+        ? obj['translations']
+        : (obj as dynamic)?.translations;
     if (trans == null) return null;
 
     // Case A: Iterable of entries (objects or maps), each with .lang or ['lang']

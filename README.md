@@ -173,6 +173,10 @@ exception messages before any direct `appTalker` call; direct Talker calls
 bypass the notification privacy controls and safe exception wrapper. Manual
 exports contain the recorded text, so review them before sharing.
 
+Unexpected failures in translation lookups for display names and descriptions
+use the `translation.lookup_failed` diagnostic event. Missing translations
+use the normal display fallback. Record contents stay out of the event.
+
 ## Localization warning
 
 In Flutter widgets, use `context.aloc('English|Tiếng Việt|Русский')` from
