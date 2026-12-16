@@ -15,28 +15,41 @@ See the [AppTable API and integration rules](packages/my_helpers_flutter/lib/fea
 Use `SyncToolbarController` from `my_helpers_flutter` with
 `MetaToolbarActions` from `dynamic_toolbar_actions`. Watch one controller per
 group with a Riverpod `ChangeNotifierProvider` or a `ListenableBuilder`.
-The toolbar and overflow menu show progress and retain the latest outcome for
-each action. While one callback runs, the controller blocks all other starts.
+The toolbar and overflow menu share progress and the latest result for each
+action. While one operation runs, the controller blocks other starts.
+
+For any sync operation, call `buildButton` with a `SyncToolbarButton` and an
+app-owned callback. The optional HR presets bind to typed client methods.
 
 ```dart
 final syncProvider = ChangeNotifierProvider((ref) => SyncToolbarController());
 
-// In a ConsumerWidget
-MetaToolbarActions(
-  items: ref.watch(syncProvider).buildHrActions(
-    context: context,
-    syncUsers: importUsersAndRefresh,
-    syncUnits: importUnitsAndRefresh,
+// Inside a ConsumerWidget
+final importer = ref.watch(clientProvider).adminHrImporter;
+final actions = ref.watch(syncProvider).buildHrActions(
+  context: context,
+  adminHrImporter: HrSyncApi(
+    importUsersFromMssql: importer.importUsersFromMssql,
+    importUnitsFromMssql: importer.importUnitsFromMssql,
   ),
-)
+  buttons: [
+    HrSyncButtons.users.copyWith(menuLabel: 'Sync staff'),
+    HrSyncButtons.units,
+  ],
+  onUsersSynced: refreshUsers,
+  onUnitsSynced: refreshUnits,
+);
+return MetaToolbarActions(items: actions);
 ```
 
-The app supplies the API calls, role defaults, timeouts and cache refreshes.
-Each HR callback returns a `Future<String?>` with a public summary or `null`
-for the localized success message. Let exceptions propagate to mark failures.
-For additional tasks, call `buildAction` on the same controller with a stable
-key distinct from `hrUsers` and `hrUnits`. Only supply safe tooltip text in
-`errorDetail`. Register the notification messenger as described below.
+Omit `buttons` to show all connected actions. Supply a list to select, reorder
+or customize them. Override the default role (`user`) and five-minute timeout
+on `HrSyncApi`. For different APIs, pass `syncUsers` or `syncUnits` callbacks
+directly to `buildHrActions`. Return a public summary or `null` and let failures
+propagate. Only supply safe text in `errorDetail`.
+
+See the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
+for custom buttons, app integration, testing and server-side abuse protection.
 
 ## Notifications
 

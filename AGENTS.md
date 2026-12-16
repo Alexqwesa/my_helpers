@@ -61,6 +61,13 @@ Expose intended public helpers through the appropriate package entry point:
 The Flutter entry point re-exports Dart helpers while supplying its own
 `aloc`; preserve that distinction when changing exports.
 
+## Sync toolbar
+
+Follow the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
+when adding sync actions or binding admin imports. Keep HR presets optional
+and retain generic callback support. Cover shared behavior in
+`test/sync_toolbar_test.dart` and app-specific API behavior in the consuming app.
+
 ## AppTable integration
 
 Follow the [AppTable integration rules](packages/my_helpers_flutter/lib/features/meta_pluto_grid/README.md#apptable-integration) and

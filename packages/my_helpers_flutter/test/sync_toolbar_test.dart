@@ -9,6 +9,233 @@ void main() {
   tearDown(() => NotificationService.discardQueue(dismissCurrent: true));
 
   group('SyncToolbarController', () {
+    testWidgets('one connected standard method needs no placeholder callback', (
+      tester,
+    ) async {
+      final roles = <String>[];
+      var refreshes = 0;
+      Future<void> importUsers({
+        required String defaultRole,
+        List<String>? scopes,
+      }) async {
+        roles.add(defaultRole);
+      }
+
+      await _pumpToolbar(
+        tester,
+        width: 400,
+        itemBuilder: (context, controller) {
+          return controller.buildHrActions(
+            context: context,
+            adminHrImporter: HrSyncApi(importUsersFromMssql: importUsers),
+            onUsersSynced: () => refreshes++,
+          );
+        },
+      );
+      expect(find.byIcon(Icons.apartment), findsNothing);
+      expect(roles, isEmpty);
+      await tester.tap(find.byIcon(Icons.group));
+      await tester.pumpAndSettle();
+      expect(roles, ['user']);
+      expect(refreshes, 1);
+    });
+
+    testWidgets(
+      'customized presets keep their operation and caller-defined order',
+      (tester) async {
+        final calls = <String>[];
+        await _pumpToolbar(
+          tester,
+          width: 400,
+          itemBuilder: (context, controller) {
+            return controller.buildHrActions(
+              context: context,
+              buttons: [
+                HrSyncButtons.units.copyWith(
+                  icon: Icons.business,
+                  tooltip: 'Branches',
+                  toolbarWidth: 56,
+                ),
+                HrSyncButtons.users,
+              ],
+              adminHrImporter: HrSyncApi(
+                defaultRole: 'Customer',
+                importUsersFromMssql: ({String? defaultRole}) async {
+                  calls.add('users $defaultRole');
+                  return 'Done';
+                },
+                importUnitsFromMssql: () async => calls.add('standard'),
+              ),
+              syncUnits: () async {
+                calls.add('custom');
+                return null;
+              },
+              onUnitsSynced: () => calls.add('refreshed'),
+            );
+          },
+        );
+        final branches = find.byTooltip('Branches');
+        expect(
+          tester.getCenter(branches).dx,
+          lessThan(tester.getCenter(find.byIcon(Icons.group)).dx),
+        );
+        await tester.tap(find.byIcon(Icons.business));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.group));
+        await tester.pumpAndSettle();
+        expect(calls, ['custom', 'refreshed', 'users Customer']);
+      },
+    );
+
+    testWidgets(
+      'selection hides unchosen operations in overflow and honors menu overrides',
+      (tester) async {
+        var runs = 0;
+        await _pumpToolbar(
+          tester,
+          width: 48,
+          itemBuilder: (context, controller) {
+            return controller.buildHrActions(
+              context: context,
+              buttons: [
+                HrSyncButtons.units.copyWith(
+                  menuLabel: 'Sync branches',
+                  hidePriority: 10,
+                ),
+              ],
+              adminHrImporter: HrSyncApi(
+                importUsersFromMssql: ({required defaultRole}) async =>
+                    fail('hidden action'),
+                importUnitsFromMssql: () async => runs++,
+              ),
+            );
+          },
+        );
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.pumpAndSettle();
+        expect(find.text('Sync HR users'), findsNothing);
+        await tester.tap(find.text('Sync branches'));
+        await tester.pumpAndSettle();
+        expect(runs, 1);
+      },
+    );
+
+    testWidgets('empty selection and custom buttons work without any HR API', (
+      tester,
+    ) async {
+      var calls = 0;
+      await _pumpToolbar(
+        tester,
+        width: 400,
+        itemBuilder: (context, controller) {
+          return [
+            ...controller.buildHrActions(
+              context: context,
+              buttons: const [],
+              syncUsers: () async => null,
+            ),
+            controller.buildButton(
+              context: context,
+              button: const SyncToolbarButton(
+                task: 'catalog',
+                icon: Icons.book,
+                tooltip: 'Sync catalog',
+              ),
+              runTask: () async {
+                calls++;
+                return null;
+              },
+            ),
+          ];
+        },
+      );
+      expect(find.byIcon(Icons.group), findsNothing);
+      await tester.tap(find.byTooltip('Sync catalog'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+    });
+
+    testWidgets('late responses after a timeout cannot refresh the app', (
+      tester,
+    ) async {
+      final pending = Completer<void>();
+      var refreshes = 0;
+      await _pumpToolbar(
+        tester,
+        width: 400,
+        itemBuilder: (context, controller) => controller.buildHrActions(
+          context: context,
+          adminHrImporter: HrSyncApi(
+            timeout: const Duration(seconds: 1),
+            importUnitsFromMssql: () => pending.future,
+          ),
+          onUnitsSynced: () => refreshes++,
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.apartment));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final button = tester.widget<IconButton>(
+        find.byKey(const ValueKey('admin-sync-toolbar-hrUnits')),
+      );
+      expect(button.onPressed, isNotNull);
+      expect(button.tooltip, contains('Last result: error'));
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(refreshes, 0);
+    });
+
+    testWidgets('leaving the screen during an import skips refresh', (
+      tester,
+    ) async {
+      final pending = Completer<String?>();
+      var refreshes = 0;
+      await _pumpToolbar(
+        tester,
+        width: 400,
+        itemBuilder: (context, controller) => controller.buildHrActions(
+          context: context,
+          syncUsers: () => pending.future,
+          onUsersSynced: () => refreshes++,
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.group));
+      await tester.pumpWidget(const SizedBox.shrink());
+      pending.complete('Done');
+      await tester.pumpAndSettle();
+      expect(refreshes, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed API does not refresh and may be retried', (
+      tester,
+    ) async {
+      var refreshes = 0;
+      var runs = 0;
+      await _pumpToolbar(
+        tester,
+        width: 400,
+        itemBuilder: (context, controller) {
+          return controller.buildHrActions(
+            context: context,
+            adminHrImporter: HrSyncApi(
+              importUnitsFromMssql: () async {
+                if (++runs == 1) throw StateError('private detail');
+                return null;
+              },
+            ),
+            onUnitsSynced: () => refreshes++,
+          );
+        },
+      );
+      await tester.tap(find.byIcon(Icons.apartment));
+      await tester.pumpAndSettle();
+      expect(refreshes, 0);
+      await tester.tap(find.byIcon(Icons.apartment));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+    });
+
     testWidgets(
       'toolbar button updates tooltip and color after a successful run',
       (tester) async {
