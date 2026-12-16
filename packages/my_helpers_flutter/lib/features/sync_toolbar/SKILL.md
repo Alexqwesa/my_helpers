@@ -121,7 +121,18 @@ a standalone toolbar that has no server.
 Expose `admin.sync_state()` as an admin-only Serverpod method. Return a list
 of [SyncTaskState](sync_monitor.dart) records containing a stable `task`,
 `status` (`running`, `success`, `error`), UTC `startedAt`, nullable UTC
-`finishedAt` and nullable numeric `startedBy` (null for a scheduled job).
+`finishedAt`, nullable numeric `startedBy` (null for a scheduled job) and
+nullable UTC `nextAllowedAt`. Include the last field in generated clients and
+test doubles even when it is null.
+
+Return the next permitted start for each task from the server's actual
+reservation, including failed and scheduled starts. Use null when the
+limit has expired or the quota still has room. Keep `status` independent.
+A running job blocks the group. A cooldown disables only its own task.
+The toolbar updates the countdown in the tooltip and open overflow menu
+locally, without increasing polling frequency. Use the controller's `clock`
+parameter in widget tests.
+
 Use the same keys as the buttons. Save one row per task in `app_settings`
 under `sync.job.<task>`. Reserve the limit and publish the start in a short
 transaction before external work. Complete that same run on success or
@@ -139,7 +150,11 @@ Reject a second active backup. The default `ManualBackups` limits are **3
 starts per rolling 5 minutes** and **20 per rolling 24 hours**, across
 admins in one server process. Reserve before enqueue, count failures and
 return `PException(statusCode: 429)` on rejection. These counters reset at
-restart. If you change the server limits, supply matching localized feedback.
+restart. For each full window, add its duration to the corresponding
+oldest counted start (third or twentieth most recent). Publish the later
+active deadline as `backup.nextAllowedAt` in the backup task record.
+Use the same calculation for admission. If you change the server limits,
+supply matching localized feedback.
 Test with a fake clock and enqueue callback. Never trigger a live backup to
 check the button.
 
@@ -184,7 +199,10 @@ Its `requireLogin` and `requiredScopes` already cover the new methods.
 
 Apply a fixed **one start per five minutes per operation** across all admins
 using the same application database. Changing the automatic interval never
-changes or resets this limit. The toolbar only prevents concurrent local taps.
+changes or resets this limit. Route scheduled and manual runs through the
+same guard. Read `sync.start.<task>` alongside `sync.job.<task>` and add the
+guard's five minutes to the reservation timestamp to get `nextAllowedAt`.
+Do not calculate it from completion time.
 
 | Serverpod method | Shared reservation key |
 | --- | --- |
@@ -193,6 +211,8 @@ changes or resets this limit. The toolbar only prevents concurrent local taps.
 | `adminSvodkaImporter.importUsersFromMssql` | `sync.start.svodkaUsers` |
 | `adminSvodkaImporter.importUnitsFromMssql` | `sync.start.svodkaUnits` |
 | `adminSvodkaImporter.syncUserRoles` | `sync.start.svodkaRoles` |
+| `admin.rebuildAllUserScopes` | `sync.start.userScopes` |
+| `admin.restoreRecentWorkerListFromSimops` | `sync.start.restoreRecentWorkers` |
 
 Reserve the slot once at the common entry point **before opening MSSQL**.
 Use a unique settings key and a PostgreSQL conditional upsert. Insert on
@@ -207,8 +227,10 @@ write helpers from becoming additional remote import routes.
 
 ## Verify
 
-Run `flutter test test/sync_toolbar_test.dart` from `packages/my_helpers_flutter`
-before and after refactoring. Cover selection, overrides, overflow, repeated
+From `packages/my_helpers_flutter`, run
+`flutter test test/sync_toolbar_test.dart test/sync_monitor_test.dart`
+before and after refactoring. Verify reload, independent deadlines, tooltip
+updates and expiry while the overflow menu stays open. Cover selection, overrides, repeated
 taps, errors, timeout and disposal in the helper. Use app tests for role
 arguments, scope gating, safe feedback and cache invalidation. Use fake HR
 rows and an injectable clock to test authorization, concurrent calls,

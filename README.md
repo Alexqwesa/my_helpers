@@ -56,6 +56,11 @@ below the toolbar to show the initiating admin or scheduled job. Include
 for manual backups. The default server limits are 3 starts in 5 minutes and
 20 in 24 hours across admins in each server process.
 
+Each `SyncTaskState` record must include `DateTime? nextAllowedAt`. Return a
+UTC deadline for a rate-limited task or `null` for an available quota. The
+toolbar disables that task and updates the remaining time in its tooltip and
+overflow entry until the deadline. A running job still locks the group.
+
 Use `SyncIntervalTile.hrUsers` to show the automatic user sync interval.
 Bind the importer's `getUserSyncIntervalHours` and `setUserSyncIntervalHours`
 methods. The editor accepts 4–168 hours. Manual imports have a separate

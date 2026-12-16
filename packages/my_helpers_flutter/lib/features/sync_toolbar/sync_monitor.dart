@@ -2,12 +2,15 @@ part of 'sync_toolbar.dart';
 
 /// The transport returns only safe metadata. [startedBy] is an account ID,
 /// or null for a scheduled job. The task matches [SyncToolbarButton.task].
+/// [nextAllowedAt] is the UTC end of this task's rate limit, or null when
+/// its quota permits another start. Running jobs still take precedence.
 typedef SyncTaskState = ({
   String task,
   String status,
   DateTime startedAt,
   DateTime? finishedAt,
   int? startedBy,
+  DateTime? nextAllowedAt,
 });
 
 String _taskTime(BuildContext context, SyncTaskState state) {
@@ -19,9 +22,26 @@ String _taskTime(BuildContext context, SyncTaskState state) {
   return '$who · $time';
 }
 
+String _cooldownText(BuildContext context, Duration remaining) {
+  final seconds = (remaining.inMicroseconds / Duration.microsecondsPerSecond)
+      .ceil();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final text = [
+    if (seconds >= 3600) two(seconds ~/ 3600),
+    two(seconds ~/ 60 % 60),
+    two(seconds % 60),
+  ].join(':');
+  return context.aloc(
+    'Available in $text|Có thể chạy sau $text|Доступно через $text',
+  );
+}
+
 /// An optional live view of the server. Keep polling scoped to the screen.
 class _SyncMonitor {
-  _SyncMonitor(this.fetch, this.interval, this.onChange);
+  _SyncMonitor(this.fetch, this.interval, this.now, this.onChange);
+  final DateTime Function() now;
+  final ticks = ValueNotifier<int>(0);
+  Timer? _countdown;
   final Future<List<SyncTaskState>> Function() fetch;
   final Duration interval;
   final void Function(Set<String> changed) onChange;
@@ -34,6 +54,32 @@ class _SyncMonitor {
 
   bool get busy =>
       loading || unavailable || states.values.any((s) => s.status == 'running');
+
+  Duration? remaining(String task) {
+    final left = states[task]?.nextAllowedAt?.difference(now());
+    return left != null && left > Duration.zero ? left : null;
+  }
+
+  // Only the controls need a repaint each second. Notify the whole toolbar
+  // when a limit expires so even its layout metadata becomes enabled again.
+  void _scheduleTick() {
+    _countdown?.cancel();
+    final start = now();
+    final deadlines = states.values
+        .map((state) => state.nextAllowedAt)
+        .whereType<DateTime>()
+        .where((end) => end.isAfter(start));
+    if (deadlines.isEmpty) return;
+    final first = deadlines.reduce((a, b) => a.isBefore(b) ? a : b);
+    final left = first.difference(start);
+    const second = Duration(seconds: 1);
+    _countdown = Timer(left < second ? left : second, () {
+      if (!now().isBefore(first)) onChange({});
+      if (_disposed) return;
+      ticks.value++;
+      _scheduleTick();
+    });
+  }
 
   Future<void> refresh() async {
     if (_disposed) return;
@@ -49,7 +95,10 @@ class _SyncMonitor {
       states = next;
       loading = false;
       unavailable = false;
-      if (notify) onChange(changed);
+      if (notify) {
+        _scheduleTick();
+        onChange(changed);
+      }
     } on Object catch (error, stack) {
       if (revision != _revision || _disposed || unavailable) return;
       AppDiagnostics.recordException(
@@ -69,6 +118,8 @@ class _SyncMonitor {
 
   void dispose() {
     _disposed = true;
+    _countdown?.cancel();
+    ticks.dispose();
     _timer?.cancel();
   }
 }

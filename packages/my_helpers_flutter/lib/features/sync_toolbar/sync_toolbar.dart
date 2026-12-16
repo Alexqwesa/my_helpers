@@ -12,15 +12,25 @@ part 'sync_interval_tile.dart';
 part 'sync_monitor.dart';
 part 'sync_toolbar_button.dart';
 
+typedef _ActionPresentation = ({
+  bool enabled,
+  String tooltip,
+  String? countdown,
+  Widget icon,
+});
+
 /// Listen to one controller per group of mutually exclusive toolbar actions.
 /// The app owns the controller's lifetime and supplies the operations.
 class SyncToolbarController extends ChangeNotifier {
   SyncToolbarController({
     Future<List<SyncTaskState>> Function()? syncState,
+    DateTime Function()? clock,
     Duration pollInterval = const Duration(seconds: 5),
   }) : assert(pollInterval > Duration.zero) {
     if (syncState != null) {
-      _monitor = _SyncMonitor(syncState, pollInterval, (changed) {
+      _monitor = _SyncMonitor(syncState, pollInterval, clock ?? DateTime.now, (
+        changed,
+      ) {
         for (final task in changed) {
           _results.remove(task);
         }
@@ -47,30 +57,24 @@ class SyncToolbarController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// [task] is a stable, unique key in this group. [errorDetail] may supply
-  /// public text for the tooltip and notification. Raw exceptions are never logged.
-  MetaActionItem buildAction({
-    required BuildContext context,
-    required String task,
-    required IconData icon,
-    required String baseTooltip,
-    required Future<void> Function() runTask,
-    String? menuLabel,
-    String? Function(Object)? errorDetail,
-    int hidePriority = 100,
-    double toolbarWidth = 48,
-  }) {
+  _ActionPresentation _presentation(
+    BuildContext context,
+    String task,
+    String baseTooltip,
+    IconData icon,
+    String location,
+  ) {
     final theme = Theme.of(context);
     final remote = _monitor?.states[task];
     final running = _running == task || remote?.status == 'running';
-    final enabled = !_busy;
+    final left = _monitor?.remaining(task);
+    final enabled = !_busy && left == null;
+    final countdown = left == null ? null : _cooldownText(context, left);
     final result =
         _results[task] ??
         (remote == null
             ? null
             : (ok: remote.status == 'success', detail: null));
-    final label = menuLabel ?? baseTooltip;
-    _labels[task] = label;
     final color = switch (result?.ok) {
       true => theme.colorScheme.primary,
       false => theme.colorScheme.error,
@@ -95,7 +99,7 @@ class SyncToolbarController extends ChangeNotifier {
           _taskTime(context, remote!),
         ].join('\n');
       }
-    } else if (!enabled) {
+    } else if (_busy) {
       tooltip = context.aloc(
         'Another update is in progress|Đang có thao tác cập nhật khác|Уже выполняется другая операция',
       );
@@ -113,10 +117,53 @@ class SyncToolbarController extends ChangeNotifier {
           _taskTime(context, remote),
       ].join('\n');
     }
+    if (countdown != null) tooltip = '$tooltip\n$countdown';
+    final prefix = 'admin-sync-$location';
+    return (
+      enabled: enabled,
+      tooltip: tooltip,
+      countdown: countdown,
+      icon: running
+          ? SizedBox.square(
+              key: ValueKey('$prefix-progress-$task'),
+              dimension: 20,
+              child: const CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              icon,
+              key: ValueKey('$prefix-icon-$task'),
+              color: enabled ? color : theme.disabledColor,
+            ),
+    );
+  }
+
+  /// [task] is a stable, unique key in this group. [errorDetail] may supply
+  /// public text for the tooltip and notification. Raw exceptions are never logged.
+  MetaActionItem buildAction({
+    required BuildContext context,
+    required String task,
+    required IconData icon,
+    required String baseTooltip,
+    required Future<void> Function() runTask,
+    String? menuLabel,
+    String? Function(Object)? errorDetail,
+    int hidePriority = 100,
+    double toolbarWidth = 48,
+  }) {
+    final label = menuLabel ?? baseTooltip;
+    _labels[task] = label;
+    final failed = context.aloc(
+      'Last result: error|Kết quả gần nhất: lỗi|Последний результат: ошибка',
+    );
 
     Future<void> run() async {
       // A second tap can arrive before the disabled buttons are rebuilt.
-      if (_disposed || _busy || !context.mounted) return;
+      if (_disposed ||
+          _busy ||
+          _monitor?.remaining(task) != null ||
+          !context.mounted) {
+        return;
+      }
       _running = task;
       notifyListeners();
       try {
@@ -140,57 +187,91 @@ class SyncToolbarController extends ChangeNotifier {
       }
     }
 
-    Widget statusIcon(String location) {
-      final prefix = 'admin-sync-$location';
-      if (running) {
-        return SizedBox.square(
-          key: ValueKey('$prefix-progress-$task'),
-          dimension: 20,
-          child: const CircularProgressIndicator(strokeWidth: 2),
-        );
-      }
-      return Icon(
-        icon,
-        key: ValueKey('$prefix-icon-$task'),
-        color: color ?? (enabled ? null : theme.disabledColor),
+    final monitor = _monitor;
+    final initial = _presentation(context, task, baseTooltip, icon, 'toolbar');
+
+    Widget toolbarButton(_ActionPresentation state) {
+      return IconButton(
+        key: ValueKey('admin-sync-toolbar-$task'),
+        tooltip: state.tooltip,
+        onPressed: state.enabled ? run : null,
+        icon: state.icon,
       );
     }
 
-    return MetaActionItem.widget(
-      IconButton(
-        key: ValueKey('admin-sync-toolbar-$task'),
-        tooltip: tooltip,
-        onPressed: enabled ? run : null,
-        icon: statusIcon('toolbar'),
-      ),
-      label: label,
-      tooltip: tooltip,
-      menuIcon: icon,
-      menuWidget: Tooltip(
+    Widget menuItem(BuildContext menuContext) {
+      final state = _presentation(menuContext, task, baseTooltip, icon, 'menu');
+      final theme = Theme.of(menuContext);
+      final child = Tooltip(
         key: ValueKey('admin-sync-menu-tooltip-$task'),
-        message: tooltip,
+        message: state.tooltip,
         child: SizedBox(
           key: ValueKey('admin-sync-menu-$task'),
           width: 220,
           child: Row(
             children: [
-              statusIcon('menu'),
+              state.icon,
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: enabled ? null : theme.disabledColor,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: state.enabled ? null : theme.disabledColor,
+                      ),
+                    ),
+                    if (state.countdown case final countdown?)
+                      Text(countdown, style: theme.textTheme.bodySmall),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-      ),
-      onTap: enabled ? run : null,
-      enabled: enabled,
+      );
+      if (monitor == null) return child;
+      // PopupMenuItem captures enabled/onTap when opened. Use an inline
+      // entry so a new snapshot or elapsed deadline also updates an open menu.
+      return InkWell(
+        onTap: state.enabled
+            ? () {
+                Navigator.of(menuContext).pop();
+                unawaited(run());
+              }
+            : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: child,
+        ),
+      );
+    }
+
+    return MetaActionItem.widget(
+      monitor == null || initial.countdown == null
+          ? toolbarButton(initial)
+          : ListenableBuilder(
+              listenable: monitor.ticks,
+              builder: (context, _) => toolbarButton(
+                _presentation(context, task, baseTooltip, icon, 'toolbar'),
+              ),
+            ),
+      label: label,
+      tooltip: initial.tooltip,
+      menuIcon: icon,
+      menuWidget: monitor == null
+          ? menuItem(context)
+          : ListenableBuilder(
+              listenable: Listenable.merge([this, monitor.ticks]),
+              builder: (context, _) => menuItem(context),
+            ),
+      onTap: monitor == null && initial.enabled ? run : null,
+      enabled: initial.enabled,
       toolbarWidth: toolbarWidth,
       hidePriority: hidePriority,
     );

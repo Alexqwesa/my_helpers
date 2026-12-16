@@ -5,7 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_helpers_flutter/my_helpers_flutter.dart';
 
-SyncTaskState _job(String task, String status, {int? admin = 42}) => (
+SyncTaskState _job(
+  String task,
+  String status, {
+  int? admin = 42,
+  DateTime? nextAllowedAt,
+}) => (
+  nextAllowedAt: nextAllowedAt,
   task: task,
   status: status,
   startedAt: DateTime.utc(2026, 4, 2),
@@ -105,6 +111,162 @@ void main() {
         contains('Last result: error'),
       );
       expect(tester.widget<IconButton>(backup).onPressed, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'only the limited action counts down, then enables between polls',
+    (tester) async {
+      final clock = tester.binding.clock.now;
+      final end = clock().toUtc().add(
+        const Duration(seconds: 3, milliseconds: 500),
+      );
+      var polls = 0;
+      final controller = SyncToolbarController(
+        clock: clock,
+        pollInterval: const Duration(minutes: 1),
+        syncState: () async {
+          polls++;
+          return [_job('hrUsers', 'error', nextAllowedAt: end)];
+        },
+      );
+      addTearDown(controller.dispose);
+      await _mount(tester, controller);
+      IconButton sync() => tester.widget<IconButton>(users);
+      expect(sync().onPressed, isNull);
+      expect(sync().tooltip, contains('Last result: error'));
+      expect(sync().tooltip, contains('Available in 00:04'));
+      final tooltip = find.descendant(
+        of: users,
+        matching: find.byType(Tooltip),
+      );
+      tester.state<TooltipState>(tooltip).ensureTooltipVisible();
+      await tester.pump();
+      expect(
+        find.textContaining('Available in 00:04', findRichText: true),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(backup).onPressed, isNotNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(sync().tooltip, contains('Available in 00:03'));
+      expect(
+        find.textContaining('Available in 00:03', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(milliseconds: 2499));
+      expect(sync().onPressed, isNull);
+      expect(sync().tooltip, contains('Available in 00:01'));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(sync().onPressed, isNotNull);
+      expect(sync().tooltip, isNot(contains('Available in')));
+      expect(sync().tooltip, contains('Last result: error'));
+      expect(polls, 1);
+    },
+  );
+
+  testWidgets('a new backup limit blocks stale taps and survives a reload', (
+    tester,
+  ) async {
+    final clock = tester.binding.clock.now;
+    final rows = <SyncTaskState>[];
+    SyncToolbarController create() =>
+        SyncToolbarController(clock: clock, syncState: () async => rows);
+    final first = create();
+    var calls = 0;
+    await _mount(
+      tester,
+      first,
+      backup: () async {
+        calls++;
+        return true;
+      },
+    );
+    final oldTap = tester.widget<IconButton>(backup).onPressed!;
+    rows.add(
+      _job(
+        'backup',
+        'success',
+        nextAllowedAt: clock().toUtc().add(
+          const Duration(hours: 23, minutes: 59, seconds: 10),
+        ),
+      ),
+    );
+    await first.refreshState();
+    oldTap();
+    await tester.pump();
+    expect(calls, 0);
+    expect(tester.widget<IconButton>(backup).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    first.dispose();
+
+    await tester.pump(const Duration(minutes: 1));
+    final second = create();
+    addTearDown(second.dispose);
+    await _mount(tester, second);
+    expect(
+      tester.widget<IconButton>(backup).tooltip,
+      contains('Available in 23:58:10'),
+    );
+    expect(tester.widget<IconButton>(backup).onPressed, isNull);
+    expect(tester.widget<IconButton>(users).onPressed, isNotNull);
+    rows.clear();
+    await second.refreshState();
+    await tester.pump();
+    expect(tester.widget<IconButton>(backup).onPressed, isNotNull);
+  });
+
+  testWidgets(
+    'open overflow menu follows new deadlines and becomes tappable at expiry',
+    (tester) async {
+      final clock = tester.binding.clock.now;
+      final rows = <SyncTaskState>[];
+      final controller = SyncToolbarController(
+        clock: clock,
+        pollInterval: const Duration(minutes: 1),
+        syncState: () async => rows,
+      );
+      addTearDown(controller.dispose);
+      var calls = 0;
+      await _mount(
+        tester,
+        controller,
+        width: 48,
+        backup: () async {
+          calls++;
+          return true;
+        },
+      );
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      final item = find.byKey(const ValueKey('admin-sync-menu-backup'));
+      expect(item, findsOneWidget);
+      rows.add(
+        _job(
+          'backup',
+          'success',
+          nextAllowedAt: clock().toUtc().add(const Duration(seconds: 3)),
+        ),
+      );
+      await controller.refreshState();
+      await tester.pump();
+      expect(find.text('Available in 00:03'), findsOneWidget);
+      final tooltip = find.byKey(
+        const ValueKey('admin-sync-menu-tooltip-backup'),
+      );
+      expect(
+        tester.widget<Tooltip>(tooltip).message,
+        contains('Available in 00:03'),
+      );
+      await tester.tap(item);
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, 0);
+      expect(find.text('Available in 00:02'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.textContaining('Available in'), findsNothing);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(item, findsNothing);
     },
   );
 
