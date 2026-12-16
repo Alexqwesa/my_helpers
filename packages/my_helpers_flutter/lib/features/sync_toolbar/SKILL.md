@@ -22,7 +22,8 @@ clients, permissions, queries and refresh logic in the consuming app.
    Hide admin actions from callers without permission.
 4. Supply plain text or `en|vi|ru` translations. Return a public summary or
    `null` for the configured success text. Throw on failure. Only return safe
-   localized text from `errorDetail`, which appears in notifications and tooltips.
+   localized text from `errorDetail` for notifications, tooltips and the
+   selectable Info dialog. These details are local to the requesting screen.
    Never pass through raw exceptions, SQL, credentials or user records.
 
 For an arbitrary operation, use `buildButton` with an app callback.
@@ -88,7 +89,7 @@ final items = controller.buildHrActions(
 
 ## Restore job state and show live activity
 
-Use the same controller for the status row, toolbar and overflow menu.
+Use the same controller for the toolbar, overflow menu and dialogs.
 Scope it to the admin screen so disposal stops the poller. Only start the
 poller for an authorized admin.
 
@@ -111,8 +112,9 @@ final backup = sync.buildBackupAction(
 
 Add `backup` to the toolbar items only when this app supports manual backups.
 Override its presentation with `button: backupSyncButton.copyWith(...)`.
-Put `sync.buildActivity(context)` below the toolbar to keep running jobs
-visible when their buttons move to overflow. Call `sync.refreshState()` on
+Keep the admin screen compact. The controls show who started a running job in
+their tooltip, overflow entry and Info dialog. No activity or schedule row is
+needed below the toolbar. Call `sync.refreshState()` on
 manual refresh. The controller reads immediately, after each action and
 every five seconds by default. Change `pollInterval` for another cadence.
 A failed read blocks new starts and offers retry. Omit `syncState` for
@@ -175,24 +177,32 @@ supply matching localized feedback.
 Test with a fake clock and enqueue callback. Never trigger a live backup to
 check the button.
 
-## Show the automatic HR user schedule
+## Configure the action menu
 
-Place this row above the admin user list. Keep the generated client in the
-application and use a key that changes when its identity changes.
+A primary click runs the original callback. Right-click or long-press an icon
+or overflow entry to open [the menu](sync_action_menu.dart). A focused button
+also accepts Shift+F10. Keep **Run now** subject to the same guard as the
+primary action. **Info** and **Schedule** stay available during cooldowns.
+
+Pass an editable schedule only when the caller has permission and the
+server provides both operations. For HR users, add the following argument
+to `buildHrActions`.
 
 ```dart
-SyncIntervalTile.hrUsers(
-  key: ObjectKey(importer),
+userSchedule: SyncSchedule.hrUsers(
   getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
   setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
-  onSaved: sync.refreshState,
-)
+),
 ```
 
-Use `SyncIntervalTile(label: ..., loadHours: ..., saveHours: ...)` for another
-schedule. Both callbacks return `Future<int>`. The setter takes one integer
-and returns the stored value. The row loads the actual server value and
-offers retry if it cannot read it.
+For another operation, pass `SyncSchedule(label: ..., loadHours: ...,
+saveHours: ...)` as `unitSchedule` or as `schedule` on `buildAction`,
+`buildButton` or `buildBackupAction`. The editor loads the actual value
+on demand, retries failed reads and saves, and refreshes the shared snapshot
+after a successful edit. Both callbacks return `Future<int>`. The setter
+takes one integer and returns the saved value. Without an editor, show the
+server-controlled schedule or the manual-only status. Keep `SyncIntervalTile`
+for standalone settings pages.
 
 Keep these methods on the existing Serverpod `AdminHrImporterEndpoint`.
 Its `requireLogin` and `requiredScopes` already cover the new methods.
@@ -246,7 +256,7 @@ write helpers from becoming additional remote import routes.
 ## Verify
 
 From `packages/my_helpers_flutter`, run
-`flutter test test/sync_toolbar_test.dart test/sync_monitor_test.dart`
+`flutter test test/sync_toolbar_test.dart test/sync_monitor_test.dart test/sync_action_menu_test.dart test/sync_interval_tile_test.dart`
 before and after refactoring. Verify reload, independent deadlines, tooltip
 updates and expiry while the overflow menu stays open. Cover selection, overrides, repeated
 taps, errors, timeout and disposal in the helper. Use app tests for role

@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:dynamic_toolbar_actions/meta_toolbar_actions.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:my_helpers_flutter/features/aloc.dart';
 import 'package:my_helpers_flutter/features/app_diagnostics.dart';
 import 'package:my_helpers_flutter/features/notification_service.dart';
 
 part 'backup_sync.dart';
 part 'hr_sync.dart';
+part 'sync_action_menu.dart';
 part 'sync_interval_tile.dart';
 part 'sync_monitor.dart';
 part 'sync_toolbar_button.dart';
@@ -33,6 +36,12 @@ class SyncToolbarController extends ChangeNotifier {
         changed,
       ) {
         for (final task in changed) {
+          // Keep safe details from our own failed request after its final poll.
+          if (_running == task &&
+              _results[task]?.ok == false &&
+              _monitor?.states[task]?.status == 'error') {
+            continue;
+          }
           _results.remove(task);
         }
         notifyListeners();
@@ -122,7 +131,18 @@ class SyncToolbarController extends ChangeNotifier {
     final timing = monitor != null && !monitor.loading && !monitor.unavailable
         ? _timingLines(context, remote)
         : const <String>[];
-    tooltip = [tooltip, ?countdown, ...timing].join('\n');
+    if (monitor != null) {
+      final hint = context.aloc(
+        'Right-click or hold for options|Nhấp chuột phải hoặc nhấn giữ để xem tùy chọn|Правый клик или долгое нажатие — меню',
+      );
+      tooltip = [
+        if (!tooltip.startsWith(baseTooltip)) baseTooltip,
+        tooltip,
+        if (countdown != null || timing.isNotEmpty)
+          [?countdown, ...timing].join('\n'),
+        hint,
+      ].join('\n\n');
+    }
     final prefix = 'admin-sync-$location';
     return (
       enabled: enabled,
@@ -152,6 +172,7 @@ class SyncToolbarController extends ChangeNotifier {
     required String baseTooltip,
     required Future<void> Function() runTask,
     String? menuLabel,
+    SyncSchedule? schedule,
     String? Function(Object)? errorDetail,
     int hidePriority = 100,
     double toolbarWidth = 48,
@@ -181,9 +202,15 @@ class SyncToolbarController extends ChangeNotifier {
           stack,
           event: 'sync_toolbar.failed',
         );
-        _results[task] = (ok: false, detail: errorDetail?.call(error));
+        final detail =
+            errorDetail?.call(error) ??
+            (error is TimeoutException && context.mounted
+                ? context.aloc(
+                    'Request timed out|Yêu cầu hết thời gian chờ|Истекло время ожидания ответа',
+                  )
+                : null);
+        _results[task] = (ok: false, detail: detail);
         if (!_disposed && context.mounted) {
-          final detail = _results[task]?.detail;
           showErrorNotification('$label\n${detail ?? failed}', log: false);
         }
       } finally {
@@ -195,6 +222,40 @@ class SyncToolbarController extends ChangeNotifier {
 
     final monitor = _monitor;
     final initial = _presentation(context, task, baseTooltip, icon, 'toolbar');
+    final updates = Listenable.merge([this, monitor?.ticks]);
+
+    Widget withMenu(Widget child, {BuildContext? overflow}) {
+      void select(VoidCallback action) {
+        if (_disposed || !context.mounted) return;
+        if (overflow != null && overflow.mounted) Navigator.of(overflow).pop();
+        action();
+      }
+
+      void details({required bool scheduleOnly}) => select(() {
+        unawaited(
+          _showDetails(
+            context,
+            task: task,
+            label: label,
+            description: baseTooltip,
+            icon: icon,
+            schedule: schedule,
+            scheduleOnly: scheduleOnly,
+          ),
+        );
+      });
+
+      return _SyncActionMenu(
+        task: task,
+        editable: schedule != null,
+        updates: updates,
+        canRun: () => !_disposed && !_busy && monitor?.remaining(task) == null,
+        onRun: () => select(run),
+        onSchedule: () => details(scheduleOnly: true),
+        onInfo: () => details(scheduleOnly: false),
+        child: child,
+      );
+    }
 
     Widget toolbarButton(_ActionPresentation state) {
       return IconButton(
@@ -230,6 +291,12 @@ class SyncToolbarController extends ChangeNotifier {
                         color: state.enabled ? null : theme.disabledColor,
                       ),
                     ),
+                    if (monitor?.states[task] case final job?
+                        when job.status == 'running')
+                      Text(
+                        _taskTime(menuContext, job),
+                        style: theme.textTheme.bodySmall,
+                      ),
                     if (state.countdown case final countdown?)
                       Text(countdown, style: theme.textTheme.bodySmall),
                     for (final line in state.timing)
@@ -241,44 +308,44 @@ class SyncToolbarController extends ChangeNotifier {
           ),
         ),
       );
-      if (monitor == null) return child;
-      // PopupMenuItem captures enabled/onTap when opened. Use an inline
-      // entry so a new snapshot or elapsed deadline also updates an open menu.
-      return InkWell(
-        onTap: state.enabled
-            ? () {
-                Navigator.of(menuContext).pop();
-                unawaited(run());
-              }
-            : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: kMinInteractiveDimension,
+      // Inline overflow entries keep responding to live state changes.
+      return withMenu(
+        InkWell(
+          onTap: state.enabled
+              ? () {
+                  Navigator.of(menuContext).pop();
+                  unawaited(run());
+                }
+              : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: kMinInteractiveDimension,
+            ),
+            child: child,
           ),
-          child: child,
         ),
+        overflow: menuContext,
       );
     }
 
     return MetaActionItem.widget(
-      monitor == null || initial.countdown == null
-          ? toolbarButton(initial)
-          : ListenableBuilder(
-              listenable: monitor.ticks,
-              builder: (context, _) => toolbarButton(
-                _presentation(context, task, baseTooltip, icon, 'toolbar'),
+      withMenu(
+        monitor == null || initial.countdown == null
+            ? toolbarButton(initial)
+            : ListenableBuilder(
+                listenable: monitor.ticks,
+                builder: (context, _) => toolbarButton(
+                  _presentation(context, task, baseTooltip, icon, 'toolbar'),
+                ),
               ),
-            ),
+      ),
       label: label,
       tooltip: initial.tooltip,
       menuIcon: icon,
-      menuWidget: monitor == null
-          ? menuItem(context)
-          : ListenableBuilder(
-              listenable: Listenable.merge([this, monitor.ticks]),
-              builder: (context, _) => menuItem(context),
-            ),
-      onTap: monitor == null && initial.enabled ? run : null,
+      menuWidget: ListenableBuilder(
+        listenable: updates,
+        builder: (context, _) => menuItem(context),
+      ),
       enabled: initial.enabled,
       toolbarWidth: toolbarWidth,
       hidePriority: hidePriority,
@@ -321,11 +388,13 @@ class SyncToolbarController extends ChangeNotifier {
     required BuildContext context,
     required Future<bool> Function() runBackup,
     SyncToolbarButton button = backupSyncButton,
+    SyncSchedule? schedule,
     Duration timeout = const Duration(minutes: 30),
     String? Function(Object)? errorDetail,
   }) => buildButton(
     context: context,
     button: button,
+    schedule: schedule,
     runTask: () async {
       if (!await runBackup().timeout(timeout)) {
         throw StateError('Backup declined');
@@ -341,6 +410,7 @@ class SyncToolbarController extends ChangeNotifier {
     required BuildContext context,
     required SyncToolbarButton button,
     required SyncOperation runTask,
+    SyncSchedule? schedule,
     String? Function(Object)? errorDetail,
   }) {
     final working = button.workingMessage;
@@ -350,6 +420,7 @@ class SyncToolbarController extends ChangeNotifier {
     return buildAction(
       context: context,
       task: button.task,
+      schedule: schedule,
       icon: button.icon,
       baseTooltip: context.aloc(button.tooltip),
       menuLabel: button.menuLabel == null
@@ -381,6 +452,8 @@ class SyncToolbarController extends ChangeNotifier {
     List<SyncToolbarButton>? buttons,
     SyncOperation? syncUsers,
     SyncOperation? syncUnits,
+    SyncSchedule? userSchedule,
+    SyncSchedule? unitSchedule,
     FutureOr<void> Function()? onUsersSynced,
     FutureOr<void> Function()? onUnitsSynced,
     String? Function(Object)? errorDetail,
@@ -405,6 +478,7 @@ class SyncToolbarController extends ChangeNotifier {
         buildButton(
           context: context,
           button: button,
+          schedule: task == 'hrUsers' ? userSchedule : unitSchedule,
           errorDetail: errorDetail,
           runTask: () async {
             final summary = await operation();

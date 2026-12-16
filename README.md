@@ -28,6 +28,10 @@ final syncProvider = ChangeNotifierProvider((ref) => SyncToolbarController());
 final importer = ref.watch(clientProvider).adminHrImporter;
 final actions = ref.watch(syncProvider).buildHrActions(
   context: context,
+  userSchedule: SyncSchedule.hrUsers(
+    getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
+    setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
+  ),
   adminHrImporter: HrSyncApi(
     importUsersFromMssql: importer.importUsersFromMssql,
     importUnitsFromMssql: importer.importUnitsFromMssql,
@@ -50,8 +54,8 @@ propagate. Only supply safe text in `errorDetail`.
 
 Pass `syncState: client.admin.sync_state` to the controller for status across
 reloads and admin sessions. Use an auto-disposed provider. The controller
-polls every five seconds while active. Place `sync.buildActivity(context)`
-below the toolbar to show the initiating admin or scheduled job. Include
+polls every five seconds while active. Running actions show the initiating
+admin or scheduled job in the tooltip, overflow and Info dialog. Include
 `sync.buildBackupAction(context: context, runBackup: client.admin.runBackup)`
 for manual backups. The default server limits are 3 starts in 5 minutes and
 20 in 24 hours across admins in each server process.
@@ -65,11 +69,14 @@ in the viewer's local time. Include both UTC fields, using null for missing
 history or a manual-only task. A schedule can appear before the first run
 with status `idle` and a null `startedAt`.
 
-Use `SyncIntervalTile.hrUsers` to show the automatic user sync interval.
-Bind the importer's `getUserSyncIntervalHours` and `setUserSyncIntervalHours`
-methods. Pass `onSaved: sync.refreshState` to refresh the due time as soon
-as an edit succeeds. The editor accepts 4–168 hours. Manual imports have a separate
-five-minute limit per operation enforced by the server.
+Click to run an action. Right-click, long-press or press Shift+F10 on a
+focused action to open its menu. The same menu works in overflow. **Info**
+shows selectable status and timing details. **Edit schedule** reads the
+current interval when opened and refreshes the due time after saving.
+Pass `userSchedule` or `unitSchedule` to `buildHrActions`, or `schedule` to
+any individual builder. Without an editor, **Schedule** shows the automatic
+timing or manual-only status. The HR editor accepts 4–168 hours. Manual
+imports keep their separate five-minute limit per operation.
 
 See the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
 for the Serverpod settings, schedule and cooldown implementation.
