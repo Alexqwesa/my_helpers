@@ -10,6 +10,34 @@ library for others.
 
 See the [AppTable API and integration rules](packages/my_helpers_flutter/lib/features/meta_pluto_grid/README.md) for local and server-backed tables.
 
+## Sync toolbar
+
+Use `SyncToolbarController` from `my_helpers_flutter` with
+`MetaToolbarActions` from `dynamic_toolbar_actions`. Watch one controller per
+group with a Riverpod `ChangeNotifierProvider` or a `ListenableBuilder`.
+The toolbar and overflow menu show progress and retain the latest outcome for
+each action. While one callback runs, the controller blocks all other starts.
+
+```dart
+final syncProvider = ChangeNotifierProvider((ref) => SyncToolbarController());
+
+// In a ConsumerWidget
+MetaToolbarActions(
+  items: ref.watch(syncProvider).buildHrActions(
+    context: context,
+    syncUsers: importUsersAndRefresh,
+    syncUnits: importUnitsAndRefresh,
+  ),
+)
+```
+
+The app supplies the API calls, role defaults, timeouts and cache refreshes.
+Each HR callback returns a `Future<String?>` with a public summary or `null`
+for the localized success message. Let exceptions propagate to mark failures.
+For additional tasks, call `buildAction` on the same controller with a stable
+key distinct from `hrUsers` and `hrUnits`. Only supply safe tooltip text in
+`errorDetail`. Register the notification messenger as described below.
+
 ## Notifications
 
 Use the notification helpers exported by `my_helpers_flutter` and set

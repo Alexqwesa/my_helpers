@@ -13,3 +13,4 @@ export 'features/notification_service.dart';
 export 'features/riverpod_providers.dart';
 export 'features/route_chores.dart';
 export 'features/route_observer.dart';
+export 'features/sync_toolbar.dart';

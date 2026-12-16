@@ -18,6 +18,10 @@ dependencies:
   crypto: ^3.0.7
   diacritic: ^0.1.6
   desktop_drop: ^0.6.1
+  dynamic_toolbar_actions:
+    git:
+      url: https://github.com/Alexqwesa/dynamic_toolbar_actions
+      ref: v0.0.2
   file_picker: ^10.0.0
   flutter_hooks: ^0.21.3+1
   gap: ^3.0.1
