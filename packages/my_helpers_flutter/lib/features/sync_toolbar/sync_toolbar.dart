@@ -7,6 +7,7 @@ import 'package:my_helpers_flutter/features/app_diagnostics.dart';
 import 'package:my_helpers_flutter/features/notification_service.dart';
 
 part 'hr_sync.dart';
+part 'sync_interval_tile.dart';
 part 'sync_toolbar_button.dart';
 
 /// Listen to one controller per group of mutually exclusive toolbar actions.

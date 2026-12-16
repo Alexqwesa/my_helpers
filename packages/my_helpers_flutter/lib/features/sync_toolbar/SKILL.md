@@ -86,29 +86,67 @@ final items = controller.buildHrActions(
   after success while the screen is mounted. Check mounted state again after
   additional awaits. A client timeout can leave the server job running.
 
-## Review server protections
+## Show the automatic HR user schedule
 
-Apply these checks to **both** imports and every alternate or legacy route
-that performs the same work. Review additional expensive actions such as
-bulk updates, backups and restores before exposing them in the toolbar.
+Place this row above the admin user list. Keep the generated client in the
+application and use a key that changes when its identity changes.
 
-- Require authentication and check the appropriate admin scope on every
-  endpoint. Allow only server-approved roles and derive privileges server-side.
-  Keep SQL execution and raw bulk writers internal.
-- Reject overlapping imports before opening a connection. Share the guard
-  across clients and aliases. Reserve a per-operation cooldown before I/O
-  so failures also count. Release the running lock in `finally`. A five-minute
-  cooldown per import kind allows users and units to run in sequence.
-- Return an explicit throttling error such as `PException(statusCode: 429)`
-  and map it to safe retry guidance. Skip success feedback and refresh on
-  rejection. Avoid automatic retries. Use shared, atomic coordination across
-  workers when limits must survive restarts or span replicas.
-- For Serverpod, regenerate the client, endpoint dispatch and test tools
-  after contract changes. Check that the public protocol excludes internal
-  methods. Regenerate provider bindings if the app uses them.
+```dart
+SyncIntervalTile.hrUsers(
+  key: ObjectKey(importer),
+  getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
+  setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
+)
+```
 
-See OWASP guidance on [function-level authorization](https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/)
-and [resource limits](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/).
+Use `SyncIntervalTile(label: ..., loadHours: ..., saveHours: ...)` for another
+schedule. Both callbacks return `Future<int>`. The setter takes one integer
+and returns the stored value. The row loads the actual server value and
+offers retry if it cannot read it.
+
+Keep these methods on the existing Serverpod `AdminHrImporterEndpoint`.
+Its `requireLogin` and `requiredScopes` already cover the new methods.
+
+- `getUserSyncIntervalHours(Session session)` returns the saved interval or
+  **168** for a new installation. `setUserSyncIntervalHours(Session session,
+  int hours)` accepts **4 through 168** inclusive. Reject out-of-range values
+  with `PException(statusCode: 400)` on the server as well as in the dialog.
+- Store the interval and next UTC run together in `app_settings` under
+  `hr.users.schedule`. A changed value schedules the next run one interval
+  from the save. Re-saving the same interval leaves the due time alone.
+  A settings write must never open an external connection.
+- Register one Serverpod `UserSyncJob`. Poll local settings every five minutes,
+  claim a due run transactionally and advance its due time before contacting
+  HR. Call the same guarded import as the manual button. Remove the old
+  weekly HR user step when splitting an existing multi-step job. Keep the
+  separate unit, Svodka and role schedules independent.
+- Regenerate the Serverpod client, dispatchers, endpoint test tools and
+  Riverpod bindings. Include a migration when adding `app_settings`.
+
+## Limit manual sync requests at the server
+
+Apply a fixed **one start per five minutes per operation** across all admins
+using the same application database. Changing the automatic interval never
+changes or resets this limit. The toolbar only prevents concurrent local taps.
+
+| Serverpod method | Shared reservation key |
+| --- | --- |
+| `adminHrImporter.importUsersFromMssql` and legacy `mssql.importUsersFromMssql` | `sync.start.hrUsers` |
+| `adminHrImporter.importUnitsFromMssql` and legacy `mssql.importUnitsFromMssql` | `sync.start.hrUnits` |
+| `adminSvodkaImporter.importUsersFromMssql` | `sync.start.svodkaUsers` |
+| `adminSvodkaImporter.importUnitsFromMssql` | `sync.start.svodkaUnits` |
+| `adminSvodkaImporter.syncUserRoles` | `sync.start.svodkaRoles` |
+
+Reserve the slot once at the common entry point **before opening MSSQL**.
+Use a unique settings key and a PostgreSQL conditional upsert. Insert on
+first use, or update the timestamp only when the previous start is at least
+300 seconds old. Use the database clock and `RETURNING` to identify the
+winner. Keep the timestamp even if the external request fails.
+
+When no row was returned, throw `PException(statusCode: 429)`. Map that
+code to a localized retry message in `errorDetail`. Skip success messages,
+automatic retries and cache refresh on rejection. Prevent raw SQL or bulk
+write helpers from becoming additional remote import routes.
 
 ## Verify
 

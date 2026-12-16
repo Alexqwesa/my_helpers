@@ -48,8 +48,13 @@ on `HrSyncApi`. For different APIs, pass `syncUsers` or `syncUnits` callbacks
 directly to `buildHrActions`. Return a public summary or `null` and let failures
 propagate. Only supply safe text in `errorDetail`.
 
+Use `SyncIntervalTile.hrUsers` to show the automatic user sync interval.
+Bind the importer's `getUserSyncIntervalHours` and `setUserSyncIntervalHours`
+methods. The editor accepts 4–168 hours. Manual imports have a separate
+five-minute limit per operation enforced by the server.
+
 See the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
-for custom buttons, app integration, testing and server-side abuse protection.
+for the Serverpod settings, schedule and cooldown implementation.
 
 ## Notifications
 
