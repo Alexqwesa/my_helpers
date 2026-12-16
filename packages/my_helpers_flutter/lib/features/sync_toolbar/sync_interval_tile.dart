@@ -8,6 +8,7 @@ class SyncIntervalTile extends StatefulWidget {
     required this.label,
     required this.loadHours,
     required this.saveHours,
+    this.onSaved,
     this.description,
     this.minHours = 4,
     this.maxHours = 168,
@@ -17,6 +18,7 @@ class SyncIntervalTile extends StatefulWidget {
     Key? key,
     required Future<int> Function() getUserSyncIntervalHours,
     required Future<int> Function(int) setUserSyncIntervalHours,
+    VoidCallback? onSaved,
     String description =
         'Choose 4 hours to 1 week. Each manual sync can run once every 5 minutes.|'
         'Chọn từ 4 giờ đến 1 tuần. Mỗi thao tác đồng bộ thủ công chỉ được thực hiện một lần trong 5 phút.|'
@@ -28,12 +30,16 @@ class SyncIntervalTile extends StatefulWidget {
              'Automatic HR user sync|Tự động đồng bộ người dùng HR|Автосинхронизация пользователей HR',
          loadHours: getUserSyncIntervalHours,
          saveHours: setUserSyncIntervalHours,
+         onSaved: onSaved,
        );
 
   final String label;
   final String? description;
   final Future<int> Function() loadHours;
   final Future<int> Function(int) saveHours;
+
+  /// Refresh the toolbar's next due time after a successful edit.
+  final VoidCallback? onSaved;
   final int minHours;
   final int maxHours;
 
@@ -75,7 +81,9 @@ class _SyncIntervalTileState extends State<SyncIntervalTile> {
       barrierDismissible: false,
       builder: (_) => _IntervalDialog(config: widget, current: _hours!),
     );
-    if (mounted && saved != null) setState(() => _hours = saved);
+    if (!mounted || saved == null) return;
+    setState(() => _hours = saved);
+    widget.onSaved?.call();
   }
 
   @override

@@ -4,10 +4,15 @@ part of 'sync_toolbar.dart';
 /// or null for a scheduled job. The task matches [SyncToolbarButton.task].
 /// [nextAllowedAt] is the UTC end of this task's rate limit, or null when
 /// its quota permits another start. Running jobs still take precedence.
+/// A scheduled task with no attempts yet has status `idle` and no start time.
+/// [lastSuccessAt] is the most recent successful completion, including earlier
+/// runs. [nextScheduledAt] is the automatic due time, independent of cooldown.
 typedef SyncTaskState = ({
   String task,
   String status,
-  DateTime startedAt,
+  DateTime? startedAt,
+  DateTime? lastSuccessAt,
+  DateTime? nextScheduledAt,
   DateTime? finishedAt,
   int? startedBy,
   DateTime? nextAllowedAt,
@@ -18,8 +23,29 @@ String _taskTime(BuildContext context, SyncTaskState state) {
   final who = id == null
       ? context.aloc('Scheduled|Theo lịch|По расписанию')
       : context.aloc('Admin #$id|Quản trị viên #$id|Администратор №$id');
-  final time = state.startedAt.toLocal().toString().split('.').first;
-  return '$who · $time';
+  final start = state.startedAt;
+  return start == null ? who : '$who · ${_localTime(start)}';
+}
+
+String _localTime(DateTime time) => time.toLocal().toString().split('.').first;
+
+List<String> _timingLines(BuildContext context, SyncTaskState? state) {
+  final last = state?.lastSuccessAt;
+  final next = state?.nextScheduledAt;
+  final success = last == null
+      ? context.aloc('No record|Chưa ghi nhận|Нет данных')
+      : _localTime(last);
+  final automatic = next == null
+      ? context.aloc('Not scheduled|Chưa lên lịch|Не запланировано')
+      : _localTime(next);
+  return [
+    context.aloc(
+      'Last success: $success|Thành công gần nhất: $success|Последний успешный запуск: $success',
+    ),
+    context.aloc(
+      'Next automatic run: $automatic|Lần tự động tiếp theo: $automatic|Следующий автозапуск: $automatic',
+    ),
+  ];
 }
 
 String _cooldownText(BuildContext context, Duration remaining) {

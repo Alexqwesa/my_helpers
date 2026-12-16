@@ -10,13 +10,19 @@ SyncTaskState _job(
   String status, {
   int? admin = 42,
   DateTime? nextAllowedAt,
+  DateTime? lastSuccessAt,
+  DateTime? nextScheduledAt,
 }) => (
   nextAllowedAt: nextAllowedAt,
+  lastSuccessAt: lastSuccessAt,
+  nextScheduledAt: nextScheduledAt,
   task: task,
   status: status,
-  startedAt: DateTime.utc(2026, 4, 2),
+  startedAt: status == 'idle' ? null : DateTime.utc(2026, 4, 2),
   startedBy: admin,
-  finishedAt: status == 'running' ? null : DateTime.utc(2026, 4, 2, 0, 1),
+  finishedAt: status == 'running' || status == 'idle'
+      ? null
+      : DateTime.utc(2026, 4, 2, 0, 1),
 );
 
 Future<void> _mount(
@@ -161,6 +167,121 @@ void main() {
       expect(sync().tooltip, isNot(contains('Available in')));
       expect(sync().tooltip, contains('Last result: error'));
       expect(polls, 1);
+    },
+  );
+
+  testWidgets(
+    'tooltips distinguish local completion, automatic schedule and cooldown',
+    (tester) async {
+      final clock = tester.binding.clock.now;
+      final last = DateTime(2026, 4, 2, 9, 15, 32).toUtc();
+      final next = DateTime(2026, 4, 8, 18, 30).toUtc();
+      final rows = [
+        _job(
+          'backup',
+          'error',
+          lastSuccessAt: last,
+          nextScheduledAt: next,
+          nextAllowedAt: clock().toUtc().add(const Duration(minutes: 2)),
+        ),
+        _job('hrUsers', 'idle', admin: null, nextScheduledAt: next),
+      ];
+      final controller = SyncToolbarController(
+        syncState: () async => rows,
+        clock: clock,
+      );
+      addTearDown(controller.dispose);
+      await _mount(tester, controller);
+      final failed = tester.widget<IconButton>(backup);
+      expect(failed.tooltip, contains('Last result: error'));
+      expect(failed.tooltip, contains('Last success: 2026-04-02 09:15:32'));
+      expect(
+        failed.tooltip,
+        contains('Next automatic run: 2026-04-08 18:30:00'),
+      );
+      expect(failed.tooltip, contains('Available in 02:00'));
+      expect(failed.onPressed, isNull);
+      final idle = tester.widget<IconButton>(users);
+      expect(idle.onPressed, isNotNull);
+      expect(idle.tooltip, contains('Last success: No record'));
+      expect(idle.tooltip, contains('Next automatic run: 2026-04-08 18:30:00'));
+      expect(idle.tooltip, isNot(contains('Last result:')));
+      rows[1] = _job(
+        'hrUsers',
+        'running',
+        lastSuccessAt: last,
+        nextScheduledAt: next,
+      );
+      await controller.refreshState();
+      await tester.pump();
+      expect(
+        tester.widget<IconButton>(users).tooltip,
+        contains('Last success: 2026-04-02 09:15:32'),
+      );
+      expect(tester.widget<IconButton>(users).tooltip, contains('Working'));
+      expect(
+        tester.widget<IconButton>(backup).tooltip,
+        contains('Next automatic run: 2026-04-08 18:30:00'),
+      );
+    },
+  );
+
+  testWidgets(
+    'overflow displays both times and refreshes an open menu when the schedule changes',
+    (tester) async {
+      final rows = [
+        _job(
+          'hrUsers',
+          'success',
+          lastSuccessAt: DateTime(2026, 4, 1, 8, 23).toUtc(),
+          nextScheduledAt: DateTime(2026, 4, 2, 12, 45).toUtc(),
+        ),
+      ];
+      final controller = SyncToolbarController(syncState: () async => rows);
+      addTearDown(controller.dispose);
+      await _mount(tester, controller, width: 48);
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      Finder line(String task, String text) => find.descendant(
+        of: find.byKey(ValueKey('admin-sync-menu-$task')),
+        matching: find.text(text),
+      );
+      expect(
+        line('hrUsers', 'Last success: 2026-04-01 08:23:00'),
+        findsOneWidget,
+      );
+      expect(
+        line('hrUsers', 'Next automatic run: 2026-04-02 12:45:00'),
+        findsOneWidget,
+      );
+      expect(line('backup', 'Last success: No record'), findsOneWidget);
+      expect(
+        line('backup', 'Next automatic run: Not scheduled'),
+        findsOneWidget,
+      );
+      rows.add(
+        _job(
+          'backup',
+          'success',
+          lastSuccessAt: DateTime(2026, 4, 2, 22).toUtc(),
+          nextScheduledAt: DateTime(2026, 4, 3, 22).toUtc(),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(
+        line('backup', 'Last success: 2026-04-02 22:00:00'),
+        findsOneWidget,
+      );
+      expect(
+        line('backup', 'Next automatic run: 2026-04-03 22:00:00'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Not scheduled'), findsNothing);
+      final hint = tester.widget<Tooltip>(
+        find.byKey(const ValueKey('admin-sync-menu-tooltip-backup')),
+      );
+      expect(hint.message, contains('Next automatic run: 2026-04-03 22:00:00'));
     },
   );
 

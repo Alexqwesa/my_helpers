@@ -120,10 +120,24 @@ a standalone toolbar that has no server.
 
 Expose `admin.sync_state()` as an admin-only Serverpod method. Return a list
 of [SyncTaskState](sync_monitor.dart) records containing a stable `task`,
-`status` (`running`, `success`, `error`), UTC `startedAt`, nullable UTC
-`finishedAt`, nullable numeric `startedBy` (null for a scheduled job) and
-nullable UTC `nextAllowedAt`. Include the last field in generated clients and
-test doubles even when it is null.
+`status` (`idle`, `running`, `success`, `error`), nullable numeric `startedBy`
+(null for a scheduled job) and nullable UTC times `startedAt`, `finishedAt`,
+`lastSuccessAt`, `nextScheduledAt` and `nextAllowedAt`. Include each field in
+generated clients and test doubles even when its value is null.
+
+- Keep the last successful completion across starts, failures and expired
+  runs. For older successful snapshots, use the saved finish time. Return
+  null for missing history. Never substitute an attempt's start time.
+- Read the next automatic run from the scheduler. For HR users use the
+  persisted `hr.users.schedule` due time. The five-minute poll only checks
+  whether a run is due. Include an `idle` row with null `startedAt` before
+  the first attempt. Manual-only actions have null `nextScheduledAt`.
+- Read known automatic identifiers from Serverpod's `FutureCallEntry`.
+  Ignore past queue entries and ad hoc requests. SIMOPS queues one weekly
+  step at a time. Project the remaining hourly steps from that entry and
+  use the scheduler's weekly start for steps already completed.
+- The toolbar shows both timestamps in local time. Test a failed retry,
+  an initial schedule and an open overflow menu receiving a new snapshot.
 
 Return the next permitted start for each task from the server's actual
 reservation, including failed and scheduled starts. Use null when the
@@ -144,7 +158,10 @@ orphaned runs after an hour. Never include exception text or backup contents.
 Use `admin.runBackup()` with the existing `BackupAdhocFutureCall.runNow`.
 A true result only confirms queuing. Keep `backup` running until the
 housekeeping callback for policy `adhoc` records the agent result. Leave
-daily, weekly and monthly callbacks independent.
+daily, weekly and monthly callbacks independent. Save their successful
+completion separately, so they cannot finish a concurrent manual job.
+Return the latest successful completion across both kinds of backup and
+the earliest upcoming daily, weekly or monthly backup.
 
 Reject a second active backup. The default `ManualBackups` limits are **3
 starts per rolling 5 minutes** and **20 per rolling 24 hours**, across
@@ -168,6 +185,7 @@ SyncIntervalTile.hrUsers(
   key: ObjectKey(importer),
   getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
   setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
+  onSaved: sync.refreshState,
 )
 ```
 

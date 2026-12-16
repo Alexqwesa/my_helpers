@@ -16,6 +16,7 @@ typedef _ActionPresentation = ({
   bool enabled,
   String tooltip,
   String? countdown,
+  List<String> timing,
   Widget icon,
 });
 
@@ -72,7 +73,7 @@ class SyncToolbarController extends ChangeNotifier {
     final countdown = left == null ? null : _cooldownText(context, left);
     final result =
         _results[task] ??
-        (remote == null
+        (remote == null || remote.status == 'idle'
             ? null
             : (ok: remote.status == 'success', detail: null));
     final color = switch (result?.ok) {
@@ -117,12 +118,17 @@ class SyncToolbarController extends ChangeNotifier {
           _taskTime(context, remote),
       ].join('\n');
     }
-    if (countdown != null) tooltip = '$tooltip\n$countdown';
+    final monitor = _monitor;
+    final timing = monitor != null && !monitor.loading && !monitor.unavailable
+        ? _timingLines(context, remote)
+        : const <String>[];
+    tooltip = [tooltip, ?countdown, ...timing].join('\n');
     final prefix = 'admin-sync-$location';
     return (
       enabled: enabled,
       tooltip: tooltip,
       countdown: countdown,
+      timing: timing,
       icon: running
           ? SizedBox.square(
               key: ValueKey('$prefix-progress-$task'),
@@ -226,6 +232,8 @@ class SyncToolbarController extends ChangeNotifier {
                     ),
                     if (state.countdown case final countdown?)
                       Text(countdown, style: theme.textTheme.bodySmall),
+                    for (final line in state.timing)
+                      Text(line, style: theme.textTheme.bodySmall),
                   ],
                 ),
               ),

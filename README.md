@@ -60,10 +60,15 @@ Each `SyncTaskState` record must include `DateTime? nextAllowedAt`. Return a
 UTC deadline for a rate-limited task or `null` for an available quota. The
 toolbar disables that task and updates the remaining time in its tooltip and
 overflow entry until the deadline. A running job still locks the group.
+The same tooltip and menu entry show `lastSuccessAt` and `nextScheduledAt`
+in the viewer's local time. Include both UTC fields, using null for missing
+history or a manual-only task. A schedule can appear before the first run
+with status `idle` and a null `startedAt`.
 
 Use `SyncIntervalTile.hrUsers` to show the automatic user sync interval.
 Bind the importer's `getUserSyncIntervalHours` and `setUserSyncIntervalHours`
-methods. The editor accepts 4–168 hours. Manual imports have a separate
+methods. Pass `onSaved: sync.refreshState` to refresh the due time as soon
+as an edit succeeds. The editor accepts 4–168 hours. Manual imports have a separate
 five-minute limit per operation enforced by the server.
 
 See the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
