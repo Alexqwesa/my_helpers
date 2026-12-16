@@ -86,6 +86,63 @@ final items = controller.buildHrActions(
   after success while the screen is mounted. Check mounted state again after
   additional awaits. A client timeout can leave the server job running.
 
+## Restore job state and show live activity
+
+Use the same controller for the status row, toolbar and overflow menu.
+Scope it to the admin screen so disposal stops the poller. Only start the
+poller for an authorized admin.
+
+```dart
+final syncProvider = ChangeNotifierProvider.autoDispose((ref) {
+  final admin = ref.watch(clientProvider).admin;
+  return SyncToolbarController(syncState: admin.sync_state);
+});
+
+// In build, create the items before the activity row so labels are available.
+final sync = ref.watch(syncProvider);
+final admin = ref.watch(clientProvider).admin;
+final limit = context.aloc(backupLimitMessage);
+final backup = sync.buildBackupAction(
+  context: context,
+  runBackup: admin.runBackup,
+  errorDetail: (e) => e is PException && e.statusCode == 429 ? limit : null,
+);
+```
+
+Add `backup` to the toolbar items only when this app supports manual backups.
+Override its presentation with `button: backupSyncButton.copyWith(...)`.
+Put `sync.buildActivity(context)` below the toolbar to keep running jobs
+visible when their buttons move to overflow. Call `sync.refreshState()` on
+manual refresh. The controller reads immediately, after each action and
+every five seconds by default. Change `pollInterval` for another cadence.
+A failed read blocks new starts and offers retry. Omit `syncState` for
+a standalone toolbar that has no server.
+
+Expose `admin.sync_state()` as an admin-only Serverpod method. Return a list
+of [SyncTaskState](sync_monitor.dart) records containing a stable `task`,
+`status` (`running`, `success`, `error`), UTC `startedAt`, nullable UTC
+`finishedAt` and nullable numeric `startedBy` (null for a scheduled job).
+Use the same keys as the buttons. Save one row per task in `app_settings`
+under `sync.job.<task>`. Reserve the limit and publish the start in a short
+transaction before external work. Complete that same run on success or
+failure. Reject duplicate starts without erasing earlier results. Expire
+orphaned runs after an hour. Never include exception text or backup contents.
+
+## Track manual backups
+
+Use `admin.runBackup()` with the existing `BackupAdhocFutureCall.runNow`.
+A true result only confirms queuing. Keep `backup` running until the
+housekeeping callback for policy `adhoc` records the agent result. Leave
+daily, weekly and monthly callbacks independent.
+
+Reject a second active backup. The default `ManualBackups` limits are **3
+starts per rolling 5 minutes** and **20 per rolling 24 hours**, across
+admins in one server process. Reserve before enqueue, count failures and
+return `PException(statusCode: 429)` on rejection. These counters reset at
+restart. If you change the server limits, supply matching localized feedback.
+Test with a fake clock and enqueue callback. Never trigger a live backup to
+check the button.
+
 ## Show the automatic HR user schedule
 
 Place this row above the admin user list. Keep the generated client in the

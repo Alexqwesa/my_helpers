@@ -6,13 +6,36 @@ import 'package:my_helpers_flutter/features/aloc.dart';
 import 'package:my_helpers_flutter/features/app_diagnostics.dart';
 import 'package:my_helpers_flutter/features/notification_service.dart';
 
+part 'backup_sync.dart';
 part 'hr_sync.dart';
 part 'sync_interval_tile.dart';
+part 'sync_monitor.dart';
 part 'sync_toolbar_button.dart';
 
 /// Listen to one controller per group of mutually exclusive toolbar actions.
 /// The app owns the controller's lifetime and supplies the operations.
 class SyncToolbarController extends ChangeNotifier {
+  SyncToolbarController({
+    Future<List<SyncTaskState>> Function()? syncState,
+    Duration pollInterval = const Duration(seconds: 5),
+  }) : assert(pollInterval > Duration.zero) {
+    if (syncState != null) {
+      _monitor = _SyncMonitor(syncState, pollInterval, (changed) {
+        for (final task in changed) {
+          _results.remove(task);
+        }
+        notifyListeners();
+      });
+      unawaited(refreshState());
+    }
+  }
+
+  _SyncMonitor? _monitor;
+  final _labels = <String, String>{};
+  bool get _busy => _running != null || (_monitor?.busy ?? false);
+
+  Future<void> refreshState() async => _monitor?.refresh();
+
   final _results = <String, ({bool ok, String? detail})>{};
   String? _running;
   bool _disposed = false;
@@ -20,6 +43,7 @@ class SyncToolbarController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _monitor?.dispose();
     super.dispose();
   }
 
@@ -37,10 +61,16 @@ class SyncToolbarController extends ChangeNotifier {
     double toolbarWidth = 48,
   }) {
     final theme = Theme.of(context);
-    final running = _running == task;
-    final enabled = _running == null;
-    final result = _results[task];
+    final remote = _monitor?.states[task];
+    final running = _running == task || remote?.status == 'running';
+    final enabled = !_busy;
+    final result =
+        _results[task] ??
+        (remote == null
+            ? null
+            : (ok: remote.status == 'success', detail: null));
     final label = menuLabel ?? baseTooltip;
+    _labels[task] = label;
     final color = switch (result?.ok) {
       true => theme.colorScheme.primary,
       false => theme.colorScheme.error,
@@ -50,8 +80,21 @@ class SyncToolbarController extends ChangeNotifier {
       'Last result: error|Kết quả gần nhất: lỗi|Последний результат: ошибка',
     );
     var tooltip = baseTooltip;
-    if (running) {
+    if (_monitor?.unavailable ?? false) {
+      tooltip = _unavailableText(context);
+    } else if (_monitor?.loading ?? false) {
+      tooltip = context.aloc(
+        'Checking status…|Đang kiểm tra trạng thái…|Проверка состояния…',
+      );
+    } else if (running) {
       tooltip = context.aloc('Working...|Đang thực hiện...|Выполняется...');
+      if (remote?.status == 'running') {
+        tooltip = [
+          baseTooltip,
+          tooltip,
+          _taskTime(context, remote!),
+        ].join('\n');
+      }
     } else if (!enabled) {
       tooltip = context.aloc(
         'Another update is in progress|Đang có thao tác cập nhật khác|Уже выполняется другая операция',
@@ -62,12 +105,18 @@ class SyncToolbarController extends ChangeNotifier {
               'Last result: success|Kết quả gần nhất: thành công|Последний результат: успешно',
             )
           : failed;
-      tooltip = [baseTooltip, status, ?result.detail].join('\n');
+      tooltip = [
+        baseTooltip,
+        status,
+        ?result.detail,
+        if (remote != null && !_results.containsKey(task))
+          _taskTime(context, remote),
+      ].join('\n');
     }
 
     Future<void> run() async {
       // A second tap can arrive before the disabled buttons are rebuilt.
-      if (_disposed || _running != null || !context.mounted) return;
+      if (_disposed || _busy || !context.mounted) return;
       _running = task;
       notifyListeners();
       try {
@@ -85,6 +134,7 @@ class SyncToolbarController extends ChangeNotifier {
           showErrorNotification('$label\n${detail ?? failed}', log: false);
         }
       } finally {
+        if (!_disposed) await refreshState();
         _running = null;
         if (!_disposed) notifyListeners();
       }
@@ -145,6 +195,56 @@ class SyncToolbarController extends ChangeNotifier {
       hidePriority: hidePriority,
     );
   }
+
+  String _unavailableText(BuildContext context) => context.aloc(
+    'Sync status unavailable. Retrying…|Không thể tải trạng thái đồng bộ. Đang thử lại…|Статус синхронизации недоступен. Повторная попытка…',
+  );
+
+  /// Place below the toolbar so admins can see jobs hidden in its overflow.
+  Widget buildActivity(BuildContext context) {
+    final monitor = _monitor;
+    if (monitor == null) return const SizedBox.shrink();
+    if (monitor.unavailable) {
+      return TextButton.icon(
+        onPressed: refreshState,
+        icon: const Icon(Icons.refresh),
+        label: Text(_unavailableText(context)),
+      );
+    }
+    final active = monitor.states.values.where((s) => s.status == 'running');
+    if (active.isEmpty) return const SizedBox.shrink();
+    final running = context.aloc('Running|Đang chạy|Выполняется');
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+        child: Text(
+          [
+            for (final state in active)
+              '$running · ${_labels[state.task] ?? state.task} · ${_taskTime(context, state)}',
+          ].join('\n'),
+        ),
+      ),
+    );
+  }
+
+  MetaActionItem buildBackupAction({
+    required BuildContext context,
+    required Future<bool> Function() runBackup,
+    SyncToolbarButton button = backupSyncButton,
+    Duration timeout = const Duration(minutes: 30),
+    String? Function(Object)? errorDetail,
+  }) => buildButton(
+    context: context,
+    button: button,
+    runTask: () async {
+      if (!await runBackup().timeout(timeout)) {
+        throw StateError('Backup declined');
+      }
+      return null;
+    },
+    errorDetail: errorDetail,
+  );
 
   /// Build a reusable button configuration with an app-owned operation.
   /// An optional string result replaces the configured success message.

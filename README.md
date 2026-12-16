@@ -48,6 +48,14 @@ on `HrSyncApi`. For different APIs, pass `syncUsers` or `syncUnits` callbacks
 directly to `buildHrActions`. Return a public summary or `null` and let failures
 propagate. Only supply safe text in `errorDetail`.
 
+Pass `syncState: client.admin.sync_state` to the controller for status across
+reloads and admin sessions. Use an auto-disposed provider. The controller
+polls every five seconds while active. Place `sync.buildActivity(context)`
+below the toolbar to show the initiating admin or scheduled job. Include
+`sync.buildBackupAction(context: context, runBackup: client.admin.runBackup)`
+for manual backups. The default server limits are 3 starts in 5 minutes and
+20 in 24 hours across admins in each server process.
+
 Use `SyncIntervalTile.hrUsers` to show the automatic user sync interval.
 Bind the importer's `getUserSyncIntervalHours` and `setUserSyncIntervalHours`
 methods. The editor accepts 4–168 hours. Manual imports have a separate
