@@ -282,5 +282,7 @@ At widths below 600 logical pixels it uses a compact picker; Auto is included
 in that dialog only when `showAuto` is true. With `showAuto: false` (the default),
 Auto is omitted from both the wide toggle and picker dialogs. Selecting Auto
 uses `LocaleSwitcher`'s `system` entry and its normal persistence setup.
-The configured language list comes from `langsForSwitcherProvider`; the compact
-dialog lists the app's supported locales.
+The configured language list comes from `langsForSwitcherProvider`. If fewer
+than two choices remain after matching supported languages and including
+Auto when enabled, even a wide layout uses the compact picker. Its dialog
+lists the app's supported locales.

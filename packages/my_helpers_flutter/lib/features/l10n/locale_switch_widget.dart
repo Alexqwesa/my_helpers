@@ -47,85 +47,61 @@ class LocaleSwitchWidget extends ConsumerWidget {
   final bool showAuto;
 
   @override
-  Widget build(BuildContext context, ref) {
+  Widget build(BuildContext context, WidgetRef ref) {
     const size = .910;
     final langs = ref.watch(langsForSwitcherProvider);
-    WidgetsFlutterBinding.ensureInitialized();
+    final compact = MediaQuery.sizeOf(context).width < 600;
 
-    // final width = MediaQueryData.fromView(View.of(context)).size.width;
-    final width = MediaQuery.of(context).size.width;
-    if (width < 600 || (langs.length == 1 && !showAuto)) {
-      return LocaleSwitcher.custom(
-        showOsLocale: showAuto,
-        builder: (_, context) => IconButton(
-          icon: LangIconWithToolTip(
-            localeNameFlag: LocaleSwitcher.current,
-            multiLangCountries: MultiLangCountries.onlyFlag,
+    return LocaleSwitcher.custom(
+      // LocaleSwitcher builds its list of choices once in initState.
+      key: ValueKey(showAuto),
+      showOsLocale: showAuto,
+      builder: (locales, context) {
+        final choices = locales.where((locale) {
+          if (locale.name == systemLocale) return showAuto;
+          return langs.contains(locale.language);
+        }).toList();
+        final current = LocaleSwitcher.current;
+        // Saved language names may be empty or no longer supported by the app.
+        if (compact || choices.length < 2) {
+          return IconButton(
+            icon: LangIconWithToolTip(
+              localeNameFlag: current,
+              multiLangCountries: MultiLangCountries.onlyFlag,
+            ),
+            onPressed: () => _showLocalePicker(context),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: SizedBox(
+            width: choices.length * 50,
+            child: AnimatedToggleSwitch<LocaleName>.rolling(
+              values: choices,
+              borderWidth: 0,
+              height: 48 * size,
+              indicatorSize: const Size(48 * size, 48 * size),
+              fittingMode: FittingMode.none,
+              current: choices.contains(current) ? current : choices.first,
+              onChanged: (locale) {
+                LocaleSwitcher.current = locale;
+              },
+              iconBuilder: (lang, foreground) => LangIconWithToolTip(
+                multiLangCountries: MultiLangCountries.onlyFlag,
+                localeNameFlag: lang,
+              ),
+              allowUnlistedValues: true,
+              loading: false,
+              style: ToggleStyle(
+                backgroundColor: Colors.black12,
+                indicatorColor: context.theme.colorScheme.primaryContainer,
+              ),
+            ),
           ),
-          onPressed: () => _showLocalePicker(context),
-        ),
-      );
-    } else {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: SizedBox(
-          width: (langs.length + (showAuto ? 1 : 0)) * 50,
-          child: LocaleSwitcher.custom(
-            showOsLocale: showAuto,
-            // numberOfShown: 2,
-            builder: (langCodes1, context) {
-              final langCodes = SupportedLocaleNames.fromEntries(
-                langCodes1.where(
-                  (lc) =>
-                      langs.contains(lc.language) ||
-                      (showAuto && lc.name == systemLocale),
-                ),
-              );
-              if (langCodes.length <= 1) {
-                // AnimatedToggleSwitch crash with one value
-                langCodes.addShowOtherLocales();
-              }
-
-              // if (langCodes.contains(null)) {
-              //   debugPrint(langCodes.toString());
-              //   return CircularProgressIndicator();
-              // }
-              var current = LocaleSwitcher.current;
-              if (!langCodes.entries.contains(current)) {
-                current = langCodes.entries.first;
-              }
-
-              return AnimatedToggleSwitch<LocaleName>.rolling(
-                values: langCodes,
-                borderWidth: 0,
-                height: 48 * size,
-                indicatorSize: const Size(48 * size, 48 * size),
-                fittingMode: FittingMode.none,
-                current: current,
-                onChanged: (langCode) {
-                  if (langCode.name == showOtherLocales) {
-                    _showLocalePicker(context);
-                  } else {
-                    LocaleSwitcher.current = langCode;
-                  }
-                },
-                iconBuilder: (lang, foreground) => LangIconWithToolTip(
-                  multiLangCountries: MultiLangCountries.onlyFlag,
-                  localeNameFlag: lang,
-                ),
-                allowUnlistedValues: true,
-                loading: false,
-                style: ToggleStyle(
-                  backgroundColor: Colors.black12,
-                  indicatorColor: context.theme.colorScheme.primaryContainer,
-                ),
-              );
-            },
-            // shape: circleOrSquare? const CircleBorder(eccentricity: 0) : null,
-          ),
-        ),
-      );
-    }
+        );
+      },
+    );
   }
 
   // The package's iconButton dialog does not forward showOsLocale.

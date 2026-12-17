@@ -19,8 +19,76 @@ void main() {
   });
 
   tearDown(() async {
+    LocaleSwitcher.current = LocaleSwitcher.supportedLocaleNames.first;
     await locator.reset();
   });
+
+  testWidgets('wide toggle follows the current language and Auto setting', (
+    tester,
+  ) async {
+    LocaleSwitcher.readLocales([const Locale('en'), const Locale('vi')]);
+    await locator<SharedPreferences>().setStringList(LangsForSwitcher.name, [
+      'English',
+      'Tiếng Việt',
+    ]);
+    LocaleSwitcher.current = LocaleSwitcher.supportedLocaleNames.firstWhere(
+      (locale) => locale.name == 'vi',
+    );
+
+    for (final showAuto in [false, true, false]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(body: LocaleSwitchWidget(showAuto: showAuto)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = tester.widget<AnimatedToggleSwitch<LocaleName>>(
+        find.byType(AnimatedToggleSwitch<LocaleName>),
+      );
+      expect(toggle.current.name, 'vi');
+      expect(toggle.values.map((locale) => locale.name), [
+        if (showAuto) systemLocale,
+        'en',
+        'vi',
+      ]);
+    }
+  });
+
+  for (final languages in [
+    <String>[],
+    ['Missing', 'Unavailable'],
+  ]) {
+    for (final showAuto in [false, true]) {
+      testWidgets(
+        'wide picker works with $languages configured and showAuto $showAuto',
+        (tester) async {
+          await locator<SharedPreferences>().setStringList(
+            LangsForSwitcher.name,
+            languages,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                home: Scaffold(body: LocaleSwitchWidget(showAuto: showAuto)),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(AnimatedToggleSwitch<LocaleName>), findsNothing);
+          await tester.tap(find.byType(IconButton));
+          await tester.pumpAndSettle();
+          final picker = find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(LocaleSwitcher),
+          );
+          expect(tester.widget<LocaleSwitcher>(picker).showOsLocale, showAuto);
+        },
+      );
+    }
+  }
 
   for (final width in [500.0, 800.0]) {
     for (final showAuto in [false, true]) {
