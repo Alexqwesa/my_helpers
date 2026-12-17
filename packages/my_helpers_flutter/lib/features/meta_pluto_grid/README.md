@@ -35,7 +35,8 @@ AppTable<Task>(
 - Pass the actual query sort to the table; it drives the header indicator.
   Sort or fetch the full dataset in `onSort`, resetting the page to zero.
 - `onPageSizeChanged(size, page)` supplies the page retaining the first visible
-  row. Update both values together in the feature query.
+  row. Update both values together in the feature query. The pager lists each
+  positive size once, including the current size.
 - Change `revision` when the query or row data changes. Rows refresh in place
   when paging, preserving the mounted grid and column widths. The grid recreates
   when the locale, theme brightness, visible columns, details column, or controlled

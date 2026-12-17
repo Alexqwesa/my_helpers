@@ -228,8 +228,9 @@ class AppTable<T extends Object> extends StatelessWidget {
                 availableRowsPerPage: availableRowsPerPage,
                 onPageChanged: onPageChanged,
                 onRowsPerPageChanged: (size) {
-                  if (size != rowsPerPage)
+                  if (size > 0 && size != rowsPerPage) {
                     onPageSizeChanged(size, (page * rowsPerPage) ~/ size);
+                  }
                 },
               ),
             ],

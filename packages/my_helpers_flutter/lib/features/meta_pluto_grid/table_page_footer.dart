@@ -224,10 +224,10 @@ class TablePagerFooter extends StatelessWidget {
                 DropdownButton<int>(
                   value: rowsPerPage,
                   items: [
-                    for (final v
-                        in (availableRowsPerPage.contains(rowsPerPage)
-                            ? availableRowsPerPage
-                            : [...availableRowsPerPage, rowsPerPage]))
+                    for (final v in {
+                      ...availableRowsPerPage.where((size) => size > 0),
+                      rowsPerPage,
+                    })
                       DropdownMenuItem<int>(
                         value: v,
                         child: Text('$v'),

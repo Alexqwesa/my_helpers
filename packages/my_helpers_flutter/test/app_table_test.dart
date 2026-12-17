@@ -204,7 +204,7 @@ void main() {
               height: 350,
               sortField: 'id',
               sortAscending: false,
-              availableRowsPerPage: const [10, 20],
+              availableRowsPerPage: const [0, 10, -1, 20, 20],
               cellBuilder: (_, item, _) => Text(item),
               onSort: (_, {required ascending}) {},
               onPageChanged: (_) {},
@@ -235,6 +235,15 @@ void main() {
       final footer = tester.widget<TablePagerFooter>(
         find.byType(TablePagerFooter),
       );
+      final selector = tester.widget<DropdownButton<int>>(
+        find.byType(DropdownButton<int>),
+      );
+      expect(selector.items!.map((item) => item.value), [10, 20]);
+      footer.onRowsPerPageChanged(10);
+      footer.onRowsPerPageChanged(0);
+      footer.onRowsPerPageChanged(-1);
+      expect(newSize, isNull);
+      expect(newPage, isNull);
       footer.onRowsPerPageChanged(20);
       expect(newSize, 20);
       expect(newPage, 1);
