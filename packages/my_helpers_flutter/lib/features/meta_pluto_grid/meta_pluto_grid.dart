@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:pluto_grid/pluto_grid.dart';
 
 export 'pluto_pagination_hook.dart';

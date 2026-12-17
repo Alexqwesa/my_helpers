@@ -1,6 +1,4 @@
-﻿
-import 'package:flutter/material.dart';
-
+import 'package:my_helpers_flutter/material_compat.dart';
 
 extension Helpers on BuildContext {
   // Usage example: `context.theme`

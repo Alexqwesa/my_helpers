@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:my_helpers_flutter/features/aloc.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 /// Footer layout:
 /// - Center: `First``Prev`  (chips area, as many as fits)  `Next``Last`

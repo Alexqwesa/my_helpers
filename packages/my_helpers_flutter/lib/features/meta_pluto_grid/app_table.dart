@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:my_helpers_flutter/features/aloc.dart';
-import 'package:pluto_grid/pluto_grid.dart';
 import 'package:my_helpers_flutter/features/meta_pluto_grid/table_page_footer.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
+import 'package:pluto_grid/pluto_grid.dart';
 
 /// A controlled, read-only table for server-paginated data.
 ///

@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:dynamic_toolbar_actions/meta_toolbar_actions.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:my_helpers_flutter/features/aloc.dart';
 import 'package:my_helpers_flutter/features/app_diagnostics.dart';
 import 'package:my_helpers_flutter/features/notification_service.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 part 'backup_sync.dart';
 part 'hr_sync.dart';

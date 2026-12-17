@@ -6,6 +6,19 @@ This repository is public only so my projects and CI can access it easily.
 It is task-specific, undocumented, unstable, and not intended as a reusable
 library for others.
 
+## Flutter Material compatibility
+
+The Flutter helpers support Flutter 3.38 and share the SDK's Material types
+with PlutoGrid, the locale switcher and the toolbar. Use
+`package:my_helpers_flutter/material_compat.dart` for Material widgets in
+these helpers and their tests. Use `flutter/widgets.dart` or
+`flutter/foundation.dart` when they provide everything needed.
+
+The compatibility export keeps the SDK deprecation in one place. Migrate
+it to [material_ui](https://pub.dev/packages/material_ui) together with the
+consuming apps and their dependencies so the app's theme and scaffold
+messenger key still match the types used by the helpers.
+
 ## AppTable
 
 See the [AppTable API and integration rules](packages/my_helpers_flutter/lib/features/meta_pluto_grid/README.md) for local and server-backed tables.

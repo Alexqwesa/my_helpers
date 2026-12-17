@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 /// Called once for each accepted file. Uploads run sequentially.
 ///

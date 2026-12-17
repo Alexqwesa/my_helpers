@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_helpers_flutter/features/notification_service.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 const _screen = Size(800, 1000);
 const _dragHandle = Key('notification-drag-hide');

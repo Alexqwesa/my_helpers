@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:my_helpers_flutter/material_compat.dart';
 
 void main() {
   runApp(const MyApp());

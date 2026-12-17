@@ -4,10 +4,10 @@ import 'dart:developer' as dev;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:my_helpers_flutter/features/aloc.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 import 'app_diagnostics.dart';
 
 String localizedMsg(String message) {

@@ -1,8 +1,8 @@
 import 'package:dynamic_toolbar_actions/meta_toolbar_actions.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 import 'package:my_helpers_flutter/my_helpers_flutter.dart';
 
 Finder _key(String value) => find.byKey(ValueKey(value));

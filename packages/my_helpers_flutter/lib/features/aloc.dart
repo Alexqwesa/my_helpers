@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:locale_switcher/locale_switcher.dart';
 import 'package:my_helpers_dart/my_helpers_dart.dart' as dart;
+import 'package:my_helpers_flutter/material_compat.dart';
 
 export 'package:my_helpers_dart/my_helpers_dart.dart'
     show AlocLangOrder, preferredAlocLangs, registerAlocLangOrder;

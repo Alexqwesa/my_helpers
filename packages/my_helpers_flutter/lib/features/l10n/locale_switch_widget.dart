@@ -1,9 +1,9 @@
 import 'package:animated_toggle_switch/animated_toggle_switch.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:locale_switcher/locale_switcher.dart';
 import 'package:my_helpers_flutter/features/init.dart';
 import 'package:my_helpers_flutter/features/l10n/locale.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// {@category UI Root}
