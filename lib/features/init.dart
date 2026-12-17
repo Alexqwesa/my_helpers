@@ -1,10 +1,10 @@
 import 'dart:developer' as dev;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart';
-import 'package:url_strategy/url_strategy.dart';
 
 import 'aloc.dart';
 
@@ -28,7 +28,7 @@ final locator = GetIt.instance;
 /// {@category UI Root}
 Future<void> init() async {
   initializeTimeZones();
-  setPathUrlStrategy();
+  usePathUrlStrategy();
   // GoRouter.optionURLReflectsImperativeAPIs = true;
   WidgetsFlutterBinding.ensureInitialized();
   //
@@ -76,7 +76,7 @@ Future<void> init() async {
     locator
       // ..registerLazySingleton<AppLocalizations>(() => locale)
       ..registerLazySingleton<SharedPreferences>(() => sharedPreferences)
-      ..registerSingleton<AlocLangOrder>( AlocLangOrder([]));
+      ..registerSingleton<AlocLangOrder>(AlocLangOrder([]));
     // ignore: avoid_catches_without_on_clauses
     // if (sharedPreferences.getString("LocaleSwitcherCurrentLocaleName") == null) {
     //   await sharedPreferences.setString("LocaleSwitcherCurrentLocaleName", "ru");
