@@ -25,9 +25,10 @@ jobs:
         working-directory: packages/my_helpers_dart
         run: dart test
 
-      - name: Analyze Flutter helpers
-        working-directory: packages/my_helpers_flutter
-        run: flutter analyze --no-pub --no-fatal-infos
+      - name: Analyze the full workspace
+        run: flutter analyze --no-pub
+      - name: Test the demo and legacy imports
+        run: flutter test --no-pub test
       - name: Test Flutter helpers
         working-directory: packages/my_helpers_flutter
         run: flutter test --no-pub
