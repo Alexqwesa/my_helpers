@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:locale_switcher/locale_switcher.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 import 'init.dart';
 

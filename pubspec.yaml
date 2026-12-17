@@ -7,3 +7,27 @@ environment:
 workspace:
   - packages/my_helpers_dart
   - packages/my_helpers_flutter
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  get_it: ^8.0.3
+  go_router: ^17.1.0
+  intl: ^0.20.2
+  locale_switcher: ^1.3.1
+  my_helpers_dart:
+    path: packages/my_helpers_dart
+  my_helpers_flutter:
+    path: packages/my_helpers_flutter
+  shared_preferences: ^2.5.3
+  timezone: ^0.10.1
+  url_strategy: ^0.3.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

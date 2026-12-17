@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as dev;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:my_helpers/features/aloc.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
 String localizedMsg(String message) {
   // Convert literal "\n" sequences coming from the server
