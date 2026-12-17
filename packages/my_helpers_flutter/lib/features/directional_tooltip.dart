@@ -1,22 +1,25 @@
-﻿import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' as material;
-import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:my_helpers_flutter/material_compat.dart';
 
-class DirectionalTooltip extends material.StatefulWidget {
+class DirectionalTooltip extends StatefulWidget {
   final String? message;
-  final material.InlineSpan? richMessage;
-  final material.Widget child;
+  final InlineSpan? richMessage;
+  final Widget child;
+
+  /// Optional minimum height. Defaults to the ambient tooltip theme.
   final double? height;
-  final material.EdgeInsetsGeometry? padding;
-  final material.EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
   final double verticalOffset;
-  final bool preferBelow; // accepted for compatibility; dynamic behavior overrides this
+
+  /// Retained for compatibility. Pointer movement determines placement.
+  final bool preferBelow;
   final bool excludeFromSemantics;
-  final material.Decoration? decoration;
-  final material.TextStyle? textStyle;
+  final Decoration? decoration;
+  final TextStyle? textStyle;
   final Duration? waitDuration;
   final Duration? showDuration;
-  final material.TooltipTriggerMode triggerMode;
+  final TooltipTriggerMode triggerMode;
   final bool? enableFeedback;
 
   const DirectionalTooltip({
@@ -34,21 +37,22 @@ class DirectionalTooltip extends material.StatefulWidget {
     this.textStyle,
     this.waitDuration,
     this.showDuration,
-    this.triggerMode = material.TooltipTriggerMode.longPress,
+    this.triggerMode = TooltipTriggerMode.longPress,
     this.enableFeedback,
   }) : assert(message != null || richMessage != null);
 
   @override
-  _TooltipState createState() => _TooltipState();
+  State<DirectionalTooltip> createState() => _TooltipState();
 }
 
-class _TooltipState extends material.State<DirectionalTooltip> {
-  material.Offset? _lastHoverPosition;
+class _TooltipState extends State<DirectionalTooltip> {
+  Offset? _lastHoverPosition;
   bool _movingDown = false;
 
   @override
-  material.Widget build(material.BuildContext context) {
-    return material.MouseRegion(
+  Widget build(BuildContext context) {
+    final height = widget.height;
+    return MouseRegion(
       onHover: (PointerHoverEvent event) {
         final currentPos = event.position;
         if (_lastHoverPosition != null) {
@@ -64,11 +68,10 @@ class _TooltipState extends material.State<DirectionalTooltip> {
       child: Tooltip(
         message: widget.message,
         richMessage: widget.richMessage,
-        constraints: BoxConstraints(minHeight: widget.height??0),
+        constraints: height == null ? null : BoxConstraints(minHeight: height),
         padding: widget.padding,
         margin: widget.margin,
         verticalOffset: widget.verticalOffset,
-        // !_movingDown ? widget.verticalOffset + 20 : null,
         // Dynamic behavior: if the mouse is moving down, show the tooltip above.
         preferBelow: !_movingDown,
         excludeFromSemantics: widget.excludeFromSemantics,
