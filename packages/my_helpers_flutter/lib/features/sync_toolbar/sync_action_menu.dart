@@ -147,16 +147,17 @@ extension _SyncDialogs on SyncToolbarController {
     required String label,
     required String description,
     required IconData icon,
-    required SyncSchedule? schedule,
+    required SyncScheduleEditor? schedule,
     required bool scheduleOnly,
   }) async {
     final monitor = _monitor;
     if (scheduleOnly && schedule != null) {
-      final saved = await schedule.showEditor(context);
-      if (saved != null && !_disposed) await refreshState();
+      final saved = await schedule.edit(context);
+      if (saved && !_disposed) await refreshState();
       return;
     }
-    final hours = schedule?._readHours();
+    final interval = schedule is SyncSchedule ? schedule : null;
+    final hours = interval?._readHours();
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -266,7 +267,10 @@ extension _SyncDialogs on SyncToolbarController {
                                     ? context.aloc(
                                         'Interval unavailable|Không tải được chu kỳ|Интервал недоступен',
                                       )
-                                    : _intervalText(context, snapshot.data!),
+                                    : interval!._summary(
+                                        context,
+                                        snapshot.data!,
+                                      ),
                               ),
                       ),
                   ],

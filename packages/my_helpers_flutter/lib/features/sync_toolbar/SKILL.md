@@ -131,8 +131,9 @@ generated clients and test doubles even when its value is null.
   runs. For older successful snapshots, use the saved finish time. Return
   null for missing history. Never substitute an attempt's start time.
 - Read the next automatic run from the scheduler. For HR users use the
-  persisted `hr.users.schedule` due time. The five-minute poll only checks
-  whether a run is due. Include an `idle` row with null `startedAt` before
+  persisted `hr.users.schedule` due time. Publish the earlier of the pending
+  linked and extra runs for `hrUnits`. After claiming the linked run, show the
+  next cycle or the next extra run. Include an `idle` row with null `startedAt` before
   the first attempt. Manual-only actions have null `nextScheduledAt`.
 - Read known automatic identifiers from Serverpod's `FutureCallEntry`.
   Ignore past queue entries and ad hoc requests. SIMOPS queues one weekly
@@ -185,13 +186,17 @@ also accepts Shift+F10. Keep **Run now** subject to the same guard as the
 primary action. **Info** and **Schedule** stay available during cooldowns.
 
 Pass an editable schedule only when the caller has permission and the
-server provides both operations. For HR users, add the following argument
+server provides both operations. For HR, add both schedule arguments
 to `buildHrActions`.
 
 ```dart
 userSchedule: SyncSchedule.hrUsers(
   getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
   setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
+),
+unitSchedule: SyncSchedule.hrUnits(
+  getUnitSyncIntervalHours: importer.getUnitSyncIntervalHours,
+  setUnitSyncIntervalHours: importer.setUnitSyncIntervalHours,
 ),
 ```
 
@@ -204,6 +209,38 @@ takes one integer and returns the saved value. Without an editor, show the
 server-controlled schedule or the manual-only status. Keep `SyncIntervalTile`
 for standalone settings pages.
 
+For backup calendars, implement `SyncScheduleEditor.edit(context)` in the
+app and pass that editor as `schedule` to `buildBackupAction`. Return true
+only after the server saves changes. Load on demand, offer retry and keep
+the editor open on failure. Preserve daily, weekly and monthly policies and
+label their time zone. Save only the schedule and recurring queue entries.
+Keep manual backups, their limits and completion callbacks independent.
+An older worker finishing after an edit must use the latest settings when
+it reschedules. Never register a second handler for the same job.
+
+## Schedule units before users
+
+Apply the pairing within each source, including HR and Svodka. Every
+scheduled user import requires a unit sync **five minutes earlier**. The
+unit checkbox is checked by default. Unchecking it enables an additional
+interval and leaves the pre-user run mandatory. Checking it again removes
+only the extra runs. Manual buttons still run only the selected task.
+
+For other sources use the same checkbox on the unit button, for example
+
+```dart
+schedule: SyncSchedule.unitsBeforeUsers(
+  label: 'Automatic Svodka unit sync|Tự động đồng bộ đơn vị Svodka|Автосинхронизация подразделений Сводки',
+  loadHours: svodka.getUnitSyncIntervalHours,
+  saveHours: svodka.setUnitSyncIntervalHours,
+),
+```
+
+Use a separate schedule row and the matching guarded operations per source
+(`hrUnits` with `hrUsers`, `svodkaUnits` with `svodkaUsers`). Keep role sync
+independent. When splitting a weekly chain, remove its old unit and user
+steps to avoid duplicate runs. Preserve existing user due times on upgrade.
+
 Keep these methods on the existing Serverpod `AdminHrImporterEndpoint`.
 Its `requireLogin` and `requiredScopes` already cover the new methods.
 
@@ -215,11 +252,19 @@ Its `requireLogin` and `requiredScopes` already cover the new methods.
   `hr.users.schedule`. A changed value schedules the next run one interval
   from the save. Re-saving the same interval leaves the due time alone.
   A settings write must never open an external connection.
-- Register one Serverpod `UserSyncJob`. Poll local settings every five minutes,
-  claim a due run transactionally and advance its due time before contacting
-  HR. Call the same guarded import as the manual button. Remove the old
-  weekly HR user step when splitting an existing multi-step job. Keep the
-  separate unit, Svodka and role schedules independent.
+- `getUnitSyncIntervalHours` returns **0** for linked runs only, including
+  old settings. `setUnitSyncIntervalHours` accepts 0 or **4–168** whole hours.
+  Store the extra deadline independently. A user interval edit must move its
+  linked run without resetting the extra interval.
+- Register one Serverpod `UserSyncJob` for the pair. Claim steps in a short
+  transaction before external work. Merge coincident unit runs. For a late
+  poll, run units first and move users back to keep the five-minute gap.
+  Persist successful preparation across restarts. Skip users if preparation
+  fails and ignore stale completions after an edit. Use the manual import
+  guards for both tasks and never reset a cooldown on save.
+- Test the default checkbox and extra runs, merging, rescheduling, restarts,
+  failed units, unauthorized writes, and live next-run timestamps with
+  synthetic data and an injected clock.
 - Regenerate the Serverpod client, dispatchers, endpoint test tools and
   Riverpod bindings. Include a migration when adding `app_settings`.
 

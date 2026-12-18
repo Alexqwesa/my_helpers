@@ -37,6 +37,7 @@ Future<void> _mount(
   required List<SyncTaskState> rows,
   double width = 400,
   SyncSchedule? schedule,
+  SyncSchedule? units,
   Future<bool> Function()? backup,
   String? Function(Object)? detail,
 }) async {
@@ -62,6 +63,10 @@ Future<void> _mount(
               ...controller.buildHrActions(
                 context: context,
                 userSchedule: schedule,
+                unitSchedule: units,
+                syncUnits: units == null
+                    ? null
+                    : () async => fail('Unexpected unit import'),
                 syncUsers: () async => fail('Unexpected sync'),
               ),
             ],
@@ -75,6 +80,113 @@ Future<void> _mount(
 
 void main() {
   tearDown(() => NotificationService.discardQueue(dismissCurrent: true));
+
+  testWidgets('a Svodka action shows both runs and cancels without saving', (
+    tester,
+  ) async {
+    final controller = SyncToolbarController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => MetaToolbarActions(
+              availableWidthOverride: 400,
+              items: [
+                controller.buildAction(
+                  context: context,
+                  task: 'svodkaUnits',
+                  icon: Icons.business,
+                  baseTooltip: 'Svodka units',
+                  runTask: () async => fail('Unexpected sync'),
+                  schedule: SyncSchedule.unitsBeforeUsers(
+                    label: 'Automatic Svodka unit sync',
+                    loadHours: () async => 24,
+                    saveHours: (_) async => fail('Unexpected save'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final target = _key('admin-sync-toolbar-svodkaUnits');
+    await _secondary(tester, target);
+    await tester.tap(_key('sync-info-svodkaUnits'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('5 minutes before user sync and every 24 h'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await _secondary(tester, target);
+    await tester.tap(_key('sync-schedule-svodkaUnits'));
+    await tester.pumpAndSettle();
+    expect(find.text('Automatic Svodka unit sync'), findsOneWidget);
+    final linked = _key('sync-interval-linked');
+    expect(tester.widget<CheckboxListTile>(linked).value, isFalse);
+    await tester.tap(linked);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(linked, findsNothing);
+  });
+
+  testWidgets(
+    'linked units are the default and extra runs can be added or removed in overflow',
+    (tester) async {
+      var hours = 0;
+      await _mount(
+        tester,
+        rows: [],
+        width: 48,
+        units: SyncSchedule.hrUnits(
+          getUnitSyncIntervalHours: () async => hours,
+          setUnitSyncIntervalHours: (value) async => hours = value,
+        ),
+      );
+      Future<void> open(String action) async {
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.pumpAndSettle();
+        await tester.longPress(_key('admin-sync-menu-hrUnits'));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('sync-$action-hrUnits'));
+        await tester.pumpAndSettle();
+      }
+
+      final linked = _key('sync-interval-linked');
+      final input = _key('sync-interval-hours');
+      final save = _key('sync-interval-save');
+      await open('schedule');
+      expect(tester.widget<CheckboxListTile>(linked).value, isTrue);
+      expect(input, findsNothing);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.tap(linked);
+      await tester.pumpAndSettle();
+      expect(find.text('168'), findsOneWidget);
+      await tester.enterText(input, '0');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(input, '12');
+      await tester.pump();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(hours, 12);
+      await open('schedule');
+      expect(tester.widget<CheckboxListTile>(linked).value, isFalse);
+      expect(find.text('12'), findsOneWidget);
+      await tester.tap(linked);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(hours, 0);
+      await open('info');
+      expect(find.textContaining('5 minutes before user sync'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'keyboard menu shows a manual-only schedule without firing the action',

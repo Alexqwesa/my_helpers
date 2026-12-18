@@ -45,6 +45,10 @@ final actions = ref.watch(syncProvider).buildHrActions(
     getUserSyncIntervalHours: importer.getUserSyncIntervalHours,
     setUserSyncIntervalHours: importer.setUserSyncIntervalHours,
   ),
+  unitSchedule: SyncSchedule.hrUnits(
+    getUnitSyncIntervalHours: importer.getUnitSyncIntervalHours,
+    setUnitSyncIntervalHours: importer.setUnitSyncIntervalHours,
+  ),
   adminHrImporter: HrSyncApi(
     importUsersFromMssql: importer.importUsersFromMssql,
     importUnitsFromMssql: importer.importUnitsFromMssql,
@@ -88,8 +92,13 @@ shows selectable status and timing details. **Edit schedule** reads the
 current interval when opened and refreshes the due time after saving.
 Pass `userSchedule` or `unitSchedule` to `buildHrActions`, or `schedule` to
 any individual builder. Without an editor, **Schedule** shows the automatic
-timing or manual-only status. The HR editor accepts 4–168 hours. Manual
-imports keep their separate five-minute limit per operation.
+timing or manual-only status. The HR editor accepts 4–168 hours. Units run
+five minutes before each scheduled user import. The checked unit option
+stores 0 for linked runs only. Uncheck it to add an independent interval.
+Use `SyncSchedule.unitsBeforeUsers` for other sources such as Svodka.
+The server enforces the order and the separate manual cooldowns. An app
+with multiple backup policies can supply a `SyncScheduleEditor` that
+returns true when its calendar has been saved.
 
 See the [sync toolbar skill](packages/my_helpers_flutter/lib/features/sync_toolbar/SKILL.md)
 for the Serverpod settings, schedule and cooldown implementation.

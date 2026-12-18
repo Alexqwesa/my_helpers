@@ -7,13 +7,20 @@ const _hrIntervalDescription =
     'Chọn từ 4 giờ đến 1 tuần. Mỗi thao tác đồng bộ thủ công chỉ được thực hiện một lần trong 5 phút.|'
     'Выберите интервал от 4 часов до 1 недели. Каждую синхронизацию можно запускать вручную раз в 5 минут.';
 
+/// An app can supply its own calendar editor for non-interval schedules.
+abstract interface class SyncScheduleEditor {
+  /// Return true only after persisting a change, to refresh the next run.
+  Future<bool> edit(BuildContext context);
+}
+
 /// Bind an editable interval to one toolbar action. Reads happen on demand.
-class SyncSchedule {
+class SyncSchedule implements SyncScheduleEditor {
   const SyncSchedule({
     required this.label,
     required this.loadHours,
     required this.saveHours,
     this.description,
+    this.beforeUsers = false,
     this.minHours = 4,
     this.maxHours = 168,
   }) : assert(minHours > 0 && maxHours >= minHours);
@@ -29,12 +36,54 @@ class SyncSchedule {
          saveHours: setUserSyncIntervalHours,
        );
 
+  const SyncSchedule.hrUnits({
+    required Future<int> Function() getUnitSyncIntervalHours,
+    required Future<int> Function(int) setUnitSyncIntervalHours,
+  }) : this.unitsBeforeUsers(
+         label:
+             'Automatic HR unit sync|Tự động đồng bộ đơn vị HR|Автосинхронизация подразделений HR',
+         loadHours: getUnitSyncIntervalHours,
+         saveHours: setUnitSyncIntervalHours,
+       );
+
+  /// Zero selects the linked run only. Positive hours add independent runs.
+  /// The server must enforce the lead time for this source's pair.
+  const SyncSchedule.unitsBeforeUsers({
+    required String label,
+    required Future<int> Function() loadHours,
+    required Future<int> Function(int) saveHours,
+  }) : this(
+         label: label,
+         beforeUsers: true,
+         description:
+             'Units always sync 5 minutes before scheduled users. Uncheck to add extra runs.|Đơn vị luôn được đồng bộ 5 phút trước lịch người dùng. Bỏ chọn để đặt thêm lịch.|Подразделения всегда синхронизируются за 5 минут до плановой синхронизации пользователей. Снимите флажок, чтобы добавить отдельный интервал.',
+         loadHours: loadHours,
+         saveHours: saveHours,
+       );
+
   final String label;
   final String? description;
+
+  /// If set, zero means the linked run only, with no extra interval.
+  final bool beforeUsers;
+  static const _linkedLabel =
+      'Only 5 minutes before user sync|Chỉ 5 phút trước khi đồng bộ người dùng|Только за 5 минут до синхронизации пользователей';
   final Future<int> Function() loadHours;
   final Future<int> Function(int) saveHours;
   final int minHours;
   final int maxHours;
+
+  String _summary(BuildContext context, int hours) {
+    if (!beforeUsers) return _intervalText(context, hours);
+    if (hours == 0) return context.aloc(_linkedLabel);
+    return context.aloc(
+      '5 minutes before user sync and every $hours h|5 phút trước khi đồng bộ người dùng và mỗi $hours giờ|За 5 минут до синхронизации пользователей и каждые $hours ч',
+    );
+  }
+
+  @override
+  Future<bool> edit(BuildContext context) async =>
+      await showEditor(context) != null;
 
   Future<int?> _readHours() async {
     try {
@@ -206,7 +255,9 @@ class _IntervalDialog extends StatefulWidget {
 
 class _IntervalDialogState extends State<_IntervalDialog> {
   late int? _current = widget.current;
-  late int? _hours = widget.current;
+  late bool _linked = widget.config.beforeUsers && widget.current == 0;
+  late int? _hours = _linked ? widget.config.maxHours : widget.current;
+  int? get _selection => _linked ? 0 : _hours;
   bool _loading = false;
 
   @override
@@ -220,7 +271,9 @@ class _IntervalDialogState extends State<_IntervalDialog> {
     final value = await widget.config._readHours();
     if (!mounted) return;
     setState(() {
-      _current = _hours = value;
+      _current = value;
+      _linked = widget.config.beforeUsers && value == 0;
+      _hours = _linked ? widget.config.maxHours : value;
       _loading = false;
     });
   }
@@ -229,18 +282,19 @@ class _IntervalDialogState extends State<_IntervalDialog> {
   bool _failed = false;
 
   bool get _valid =>
-      _hours != null &&
-      _hours! >= widget.config.minHours &&
-      _hours! <= widget.config.maxHours;
+      _linked ||
+      (_hours != null &&
+          _hours! >= widget.config.minHours &&
+          _hours! <= widget.config.maxHours);
 
   Future<void> _save() async {
-    if (_saving || !_valid || _hours == _current) return;
+    if (_saving || !_valid || _selection == _current) return;
     setState(() {
       _saving = true;
       _failed = false;
     });
     try {
-      final saved = await widget.config.saveHours(_hours!);
+      final saved = await widget.config.saveHours(_selection!);
       if (mounted) Navigator.of(context).pop(saved);
     } on Object catch (error, stack) {
       AppDiagnostics.recordException(
@@ -290,38 +344,60 @@ class _IntervalDialogState extends State<_IntervalDialog> {
                 ),
               )
             else ...[
-              if (widget.current == null) ...[
+              if (config.beforeUsers)
+                CheckboxListTile(
+                  key: const ValueKey('sync-interval-linked'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(context.aloc(SyncSchedule._linkedLabel)),
+                  value: _linked,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() {
+                          _linked = value!;
+                          _failed = false;
+                        }),
+                )
+              else if (widget.current == null) ...[
                 Text(
                   _intervalText(context, _current!),
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 16),
               ],
-              TextFormField(
-                key: const ValueKey('sync-interval-hours'),
-                autofocus: true,
-                enabled: !_saving,
-                initialValue: _current.toString(),
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: context.aloc(
-                    'Interval in hours|Chu kỳ theo giờ|Интервал в часах',
+              if (_linked && _failed)
+                Text(
+                  context.aloc(
+                    'Save failed. Retry|Lưu lỗi. Thử lại|Ошибка сохранения. Повторите',
                   ),
-                  helperText: hint,
-                  errorText: !_valid
-                      ? hint
-                      : _failed
-                      ? context.aloc(
-                          'Save failed. Retry|Lưu lỗi. Thử lại|Ошибка сохранения. Повторите',
-                        )
-                      : null,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-                onChanged: (value) => setState(() {
-                  _hours = int.tryParse(value.trim(), radix: 10);
-                  _failed = false;
-                }),
-                onFieldSubmitted: (_) => _save(),
-              ),
+              if (!_linked)
+                TextFormField(
+                  key: const ValueKey('sync-interval-hours'),
+                  autofocus: true,
+                  enabled: !_saving,
+                  initialValue: _hours?.toString() ?? '',
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: context.aloc(
+                      'Interval in hours|Chu kỳ theo giờ|Интервал в часах',
+                    ),
+                    helperText: hint,
+                    errorText: !_valid
+                        ? hint
+                        : _failed
+                        ? context.aloc(
+                            'Save failed. Retry|Lưu lỗi. Thử lại|Ошибка сохранения. Повторите',
+                          )
+                        : null,
+                  ),
+                  onChanged: (value) => setState(() {
+                    _hours = int.tryParse(value.trim(), radix: 10);
+                    _failed = false;
+                  }),
+                  onFieldSubmitted: (_) => _save(),
+                ),
             ],
           ],
         ),
@@ -332,7 +408,9 @@ class _IntervalDialogState extends State<_IntervalDialog> {
           ),
           FilledButton(
             key: const ValueKey('sync-interval-save'),
-            onPressed: _saving || !_valid || _hours == _current ? null : _save,
+            onPressed: _saving || !_valid || _selection == _current
+                ? null
+                : _save,
             child: Text(context.aloc('Save|Lưu|Сохранить')),
           ),
         ],

@@ -172,7 +172,7 @@ class SyncToolbarController extends ChangeNotifier {
     required String baseTooltip,
     required Future<void> Function() runTask,
     String? menuLabel,
-    SyncSchedule? schedule,
+    SyncScheduleEditor? schedule,
     String? Function(Object)? errorDetail,
     int hidePriority = 100,
     double toolbarWidth = 48,
@@ -388,7 +388,7 @@ class SyncToolbarController extends ChangeNotifier {
     required BuildContext context,
     required Future<bool> Function() runBackup,
     SyncToolbarButton button = backupSyncButton,
-    SyncSchedule? schedule,
+    SyncScheduleEditor? schedule,
     Duration timeout = const Duration(minutes: 30),
     String? Function(Object)? errorDetail,
   }) => buildButton(
@@ -410,7 +410,7 @@ class SyncToolbarController extends ChangeNotifier {
     required BuildContext context,
     required SyncToolbarButton button,
     required SyncOperation runTask,
-    SyncSchedule? schedule,
+    SyncScheduleEditor? schedule,
     String? Function(Object)? errorDetail,
   }) {
     final working = button.workingMessage;
@@ -452,8 +452,8 @@ class SyncToolbarController extends ChangeNotifier {
     List<SyncToolbarButton>? buttons,
     SyncOperation? syncUsers,
     SyncOperation? syncUnits,
-    SyncSchedule? userSchedule,
-    SyncSchedule? unitSchedule,
+    SyncScheduleEditor? userSchedule,
+    SyncScheduleEditor? unitSchedule,
     FutureOr<void> Function()? onUsersSynced,
     FutureOr<void> Function()? onUnitsSynced,
     String? Function(Object)? errorDetail,
